@@ -1,0 +1,8 @@
+{
+ "version": "3.11.1",
+ "electron": "45.6.1",
+ "asar": "app/app-3.11.1.asar",
+ "asarSha256": "7021d85b6ae10dd69784a8f2302375e5b6223ad77bf7f7528bd37e4f3bdbe836",
+ "notes": "自動アップデートに対応しました。",
+ "date": "2026-12-07"
+}
