@@ -1,8 +1,8 @@
 {
- "version": "3.11.2",
+ "version": "3.11.3",
  "electron": "45.6.1",
- "asar": "app/app-3.11.2.asar",
- "asarSha256": "791e31674415ffa4ff12f05f5aacb5c8d3009658bcd387d97b6cf73a7ee10fd5",
- "notes": "自動アップデートの動作確認用です（中身は 3.11.1 と同じです）。",
- "date": "2026-12-07"
+ "asar": "app/app-3.11.3.asar",
+ "asarSha256": "32dc7efaccff1d5e65d162c46dca9dfcef74079488cefe3ad12f1a5ab18afd2f",
+ "notes": "消防訓練の書類：提出先を佐賀広域消防局に、結果報告書の訓練想定を「実施しました」に直しました。",
+ "date": "2026-12-08"
 }
