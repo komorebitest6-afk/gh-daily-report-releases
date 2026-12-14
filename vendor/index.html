@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>お食事の数（確認ページ）</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;background:#f4f6f9;color:#1f2937}
+.wrap{max-width:720px;margin:0 auto;padding:14px}
+.card{background:#fff;border-radius:14px;padding:14px 16px;margin:0 0 12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:17px;margin:0 0 8px}
+.muted{color:#6b7280;font-size:13px}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #e5e7eb;padding:8px 6px;text-align:left}td.n,th.n{text-align:right}
+td.n{font-size:20px;font-weight:700}
+.fix{color:#15803d;font-size:12px;font-weight:700}.yo{color:#b45309;font-size:12px}
+.today td{background:#eff6ff}.wk0 td:first-child{color:#dc2626}.wk6 td:first-child{color:#2563eb}
+select{font-size:16px;padding:6px 8px;border-radius:8px;border:1px solid #cbd5e1}
+.err{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:10px;padding:12px}
+@media print{body{background:#fff}.card{box-shadow:none}.noprint{display:none}}
+</style></head>
+<body><div class="wrap" id="root"><div class="card">読み込んでいます…</div></div>
+<script>
+(function(){
+  var PROJECT='gh-daily-report', KEY='AIzaSyDjIBO-DlGfc7fyU-vL5dWIz-2oK5wulQg';
+  var t=(new URLSearchParams(location.search).get('t')||'').replace(/[^A-Za-z0-9]/g,'');
+  var root=document.getElementById('root');
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+  function err(m){root.innerHTML='<div class="card"><div class="err">'+esc(m)+'</div></div>'}
+  if(t.length<24){err('リンクが正しくありません。事業所からお知らせしたリンクをそのまま開いてください。');return}
+  function nowJst(){var d=new Date(Date.now()+9*3600000).toISOString();return d.slice(0,10)+' '+d.slice(11,16)}
+  function shift(date,n){var d=new Date(Date.UTC(+date.slice(0,4),+date.slice(5,7)-1,+date.slice(8,10)));d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
+  function at(date,r){return shift(date,-((r&&r.d)||0))+' '+((r&&r.t)||'00:00')}
+  function md(date){var w=['日','月','火','水','木','金','土'][new Date(date+'T00:00:00').getDay()];return Number(date.slice(5,7))+'/'+Number(date.slice(8,10))+'('+w+')'}
+  function wk(date){return new Date(date+'T00:00:00').getDay()}
+  function yen(n){return Number(n||0).toLocaleString()+'円'}
+  fetch('https://firestore.googleapis.com/v1/projects/'+PROJECT+'/databases/(default)/documents/pub/'+t+'?key='+KEY)
+  .then(function(r){if(r.status===404||r.status===403)throw new Error('このリンクは使えなくなっています。事業所へお問い合わせください。');if(!r.ok)throw new Error('読み込めませんでした（'+r.status+'）。少し待ってから開き直してください。');return r.json()})
+  .then(function(j){
+    var p=JSON.parse(((j.fields||{}).data||{}).stringValue||'{}'), days=p.days||{}, now=nowJst(), today=now.slice(0,10), rules=p.rules||{};
+    var up=p.at?new Date(new Date(p.at).getTime()+9*3600000).toISOString():'';
+    var html='<div class="card"><h1>お食事の数</h1><div>'+esc(p.facility||'')+(p.vendor?'　→　'+esc(p.vendor)+' 様':'')+'</div>'
+      +'<div class="muted">更新：'+(up?Number(up.slice(5,7))+'/'+Number(up.slice(8,10))+' '+up.slice(11,16):'-')+'　／　確定の時刻：朝食 '+esc(word(rules.b))+'・夕食 '+esc(word(rules.d))+'</div>'
+      +'<div class="muted">確定した後に変わった分は、事業所から直接ご連絡します。利用者さんのお名前は載せていません。</div></div>';
+    var rows='';
+    for(var i=0;i<14;i++){var d=shift(today,i),v=days[d];if(!v)continue;
+      var st=function(w){return now>=at(d,rules[w])?'<span class="fix">確定</span>':'<span class="yo">予定</span>'};
+      rows+='<tr class="'+(i===0?'today ':'')+'wk'+wk(d)+'"><td>'+md(d)+(i===0?' 今日':'')+'</td><td class="n">'+v[0]+'</td><td>'+st('b')+'</td><td class="n">'+v[1]+'</td><td>'+st('d')+'</td></tr>'}
+    html+='<div class="card"><h2>これからの数</h2><table><tr><th>日付</th><th class="n">朝食</th><th></th><th class="n">夕食</th><th></th></tr>'+rows+'</table></div>';
+    var months={};Object.keys(days).forEach(function(d){if(d<=today||d.slice(0,7)===today.slice(0,7))months[d.slice(0,7)]=1});
+    var ml=Object.keys(months).sort().reverse();
+    html+='<div class="card"><h2>月の明細 <select id="mon" class="noprint">'+ml.map(function(m){return'<option value="'+m+'">'+Number(m.slice(0,4))+'年'+Number(m.slice(5,7))+'月</option>'}).join('')+'</select></h2><div id="month"></div>'
+      +'<div class="noprint" style="margin-top:10px"><button onclick="window.print()" style="font-size:15px;padding:8px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff">印刷する</button></div></div>';
+    root.innerHTML=html;
+    function drawMonth(m){
+      var tb=0,td=0,r='',pr=p.price||{};
+      Object.keys(days).sort().forEach(function(d){if(d.slice(0,7)!==m)return;var v=days[d];tb+=v[0];td+=v[1];
+        r+='<tr class="wk'+wk(d)+'"><td>'+md(d)+(d>today?' <span class="yo">予定</span>':'')+'</td><td class="n" style="font-size:16px">'+v[0]+'</td><td class="n" style="font-size:16px">'+v[1]+'</td></tr>'});
+      var money=(pr.b||pr.d)?'<table style="margin-top:10px"><tr><th></th><th class="n">食数</th><th class="n">単価</th><th class="n">金額</th></tr><tr><td>朝食</td><td class="n" style="font-size:16px">'+tb+'</td><td class="n" style="font-size:14px">'+yen(pr.b)+'</td><td class="n" style="font-size:16px">'+yen(tb*pr.b)+'</td></tr><tr><td>夕食</td><td class="n" style="font-size:16px">'+td+'</td><td class="n" style="font-size:14px">'+yen(pr.d)+'</td><td class="n" style="font-size:16px">'+yen(td*pr.d)+'</td></tr><tr><th>合計</th><th class="n">'+(tb+td)+'</th><th></th><th class="n">'+yen(tb*pr.b+td*pr.d)+'</th></tr></table>':'';
+      document.getElementById('month').innerHTML='<table><tr><th>日付</th><th class="n">朝食</th><th class="n">夕食</th></tr>'+r+'<tr><th>合計</th><th class="n">'+tb+'</th><th class="n">'+td+'</th></tr></table>'+money+'<div class="muted" style="margin-top:6px">取り消しでも料金がかかる分（締切後の取り消し）も数に入っています。</div>';
+    }
+    var sel=document.getElementById('mon');sel.onchange=function(){drawMonth(sel.value)};if(ml.length)drawMonth(ml[0]);
+  }).catch(function(e){err(e.message||String(e))});
+  function word(r){if(!r)return'-';var d=Number(r.d)||0,t=String(r.t||'00:00'),h=Number(t.slice(0,2)),m=t.slice(3,5);if(t==='00:00')return(d<=1?'前々日':(d+1)+'日前')+'まで';return(d===0?'その日の':d===1?'前日の':d+'日前の')+h+'時'+(m!=='00'?Number(m)+'分':'')+'まで'}
+})();
+</script></body></html>
