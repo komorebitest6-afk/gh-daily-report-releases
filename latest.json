@@ -1,8 +1,8 @@
 {
- "version": "3.14.4",
+ "version": "3.14.5",
  "electron": "45.6.1",
- "asar": "app/app-3.14.4.asar",
- "asarSha256": "daba9da047b2f50a7380116af927fe7a3c381e0f73ab65da15bcb648df1aa718",
- "notes": "シフト：打刻画面を大きなボタン1つに。予定の表示と打刻忘れのお知らせ（画面）。勤怠の数え方の説明を更新",
+ "asar": "app/app-3.14.5.asar",
+ "asarSha256": "b9f1b0981b53a0ac98ade0fec0caae3005589119fb590bab8b9eecd58cd04d7e",
+ "notes": "シフト：打刻忘れのメール機能を外しました（画面のお知らせは残します）",
  "date": "2026-12-16"
 }
