@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.15.7</title>
+  <title>GH DAILY REPORT v3.15.8</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -262,7 +262,7 @@ th:last-child,td:last-child{border-right:0}
 })();
 </script>
   <!-- Excel出力の部品（約1MB）は、Excelのボタンを押したときだけ読み込みます（起動を速くするため） -->
-<style>.gh-side .gh-logo i.gh-logo-img{background:none;padding:0;overflow:hidden}.gh-side .gh-logo i.gh-logo-img img{width:100%;height:100%;display:block}</style></head>
+<style>.gh-side .gh-logo i.gh-logo-img{background:none;padding:0;overflow:hidden}.gh-side .gh-logo i.gh-logo-img img{width:100%;height:100%;display:block}</style><style>.gh-topbar .gh-logout{margin-left:10px;width:auto;flex:none;padding:6px 12px;font-size:13px;font-weight:700;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;cursor:pointer}.gh-nav .gh-nav-out{color:#64748b}@media print{.gh-logout{display:none}}</style></head>
 <body>
 <div id="ghb" style="display:flex"><div class="ghb-box"><div class="ghb-spin"></div><p class="ghb-center">起動しています…</p></div></div>
 <template id="gh-legacy">
@@ -283,14 +283,15 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="meal" data-mod="meal" onclick="ghNav('meal')"><i>🍚</i>食事</button>
         <div class="gh-ngroup"></div>
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
+        <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.15.7<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.15.8<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
       <header class="gh-topbar no-print">
         <b data-gh-fac="title">記録</b><span class="sub">GH DAILY REPORT</span>
-        <span id="cloudStatus">準備中…</span>
+        <span id="cloudStatus">準備中…</span><button type="button" class="gh-logout" onclick="ghLogout()">ログアウト</button>
       </header>
       <nav class="gh-subnav no-print" id="ghSubnav" style="display:none">
           <button data-nav="record" onclick="ghNav('record')">記録</button><button data-nav="schedule" onclick="ghNav('schedule')">予定</button><button data-nav="compliance" onclick="ghNav('compliance')">委員会</button><button data-nav="manual" onclick="ghNav('manual')">手順</button><button data-nav="settings" onclick="ghNav('settings')">設定</button>
