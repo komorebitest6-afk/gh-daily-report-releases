@@ -1,8 +1,8 @@
 {
- "version": "3.15.8",
+ "version": "3.15.9",
  "electron": "45.6.1",
- "asar": "app/app-3.15.8.asar",
- "asarSha256": "615992cbd7deb382849b6b12aa185c0b34235a657763f40745be5d74fc3ee1b9",
- "notes": "画面の上と左のメニューにログアウトボタンを追加",
+ "asar": "app/app-3.15.9.asar",
+ "asarSha256": "d244384e475bea855da3bd458c7fbeb6a39fae16f61185454e43664a5cb31c2f",
+ "notes": "アップデートの入れ方を直しました（入れても古いままになることがあった不具合）",
  "date": "2026-12-20"
 }
