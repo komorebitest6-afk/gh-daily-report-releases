@@ -1,0 +1,2303 @@
+<!doctype html><meta charset="utf-8"><script>// ===== 旧GH OFFICEの画面側：google.script.run を、アプリの中のサーバー部分につなぎます =====
+(function () {
+  var H = parent.GHOfficeHost;
+  function make(ok, ng, uo) {
+    return new Proxy({}, { get: function (_, name) {
+      if (name === 'withSuccessHandler') return function (f) { return make(f, ng, uo); };
+      if (name === 'withFailureHandler') return function (g) { return make(ok, g, uo); };
+      if (name === 'withUserObject') return function (o) { return make(ok, ng, o); };
+      if (typeof name !== 'string' || name === 'then') return undefined;
+      return function () {
+        var args = Array.prototype.slice.call(arguments);
+        H.call(name, args).then(function (v) { if (ok) ok(v, uo); }, function (e) { console.error(name, e); if (ng) ng(e instanceof Error ? e : new Error(String(e)), uo); });
+      };
+    } });
+  }
+  window.google = { script: { run: make(null, null, null), host: { close: function () {}, setHeight: function () {} } } };
+})();
+// 旧版の不具合：支払い状況の部分が APP という名前でデータを見に行っていましたが、本体は A という名前でした。同じものを指すようにします。
+try { Object.defineProperty(window, 'APP', { configurable: true, get: function () { return window.A; }, set: function (v) { window.A = v; } }); } catch (e) {}
+// 統合版：事業所の情報と、建物ごとの家賃・共益費は、記録側の「設定」（事業所の設定・建物の登録）で入れます。
+// ここでは同じ欄を見えなくして、入れる場所を1か所にします（欄そのものは残すので、保存の仕組みは変わりません）。
+(function () {
+  function tidy() {
+    var sec = document.getElementById('settings'); if (!sec) return false;
+    var done = true;
+    ['companyName', 'corporateNumber', 'officeName', 'officeNo', 'address', 'phone', 'ceoName'].forEach(function (k) {
+      var e = sec.querySelector('#' + k); if (!e) return;
+      var l = e.closest('label') || e; l.style.display = 'none';
+    });
+    if (sec.querySelector('#companyName') && !document.getElementById('ghuFacNote')) {
+      var l0 = sec.querySelector('#companyName').closest('label') || sec.querySelector('#companyName');
+      l0.insertAdjacentHTML('beforebegin', '<div id="ghuFacNote" style="background:#eef6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px;margin:8px 0;font-size:13px">法人名・事業所名・事業所番号・所在地などは、<b>設定 →「事業所の設定」</b>で入れます。<br><button type="button" style="margin-top:6px" onclick="parent.facilityNamePage()">事業所の設定を開く</button></div>');
+    }
+    ['fee_bld', 'fee_cbld'].forEach(function (k) {
+      var b = document.getElementById(k); if (!b) { done = false; return; }
+      b.style.display = 'none';
+      var p = b.previousElementSibling, hd = p && p.previousElementSibling;
+      if (p && p.tagName === 'P') p.style.display = 'none';
+      if (hd && hd.tagName === 'H4') hd.style.display = 'none';
+    });
+    var fb = document.getElementById('fee_bld');
+    if (fb && !document.getElementById('ghuBldNote')) fb.insertAdjacentHTML('afterend', '<div id="ghuBldNote" style="background:#eef6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px;margin:8px 0;font-size:13px">建物ごとの家賃・共益費は、<b>設定 →「建物の登録」</b>で建物ごとに入れます。<br><button type="button" style="margin-top:6px" onclick="parent.buildingPage()">建物の登録を開く</button></div>');
+    return done;
+  }
+  var n = 0, t = setInterval(function () { n++; try { if (tidy() || n > 100) clearInterval(t); } catch (e) { if (n > 100) clearInterval(t); } }, 300);
+})();
+
+</script>
+    
+      </head>
+        <body>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial;background:#f3f6fa;color:#243247}.app{display:flex;min-height:100vh}aside{width:210px;background:#173b67;color:#fff;padding:22px}nav button{display:block;width:100%;padding:11px;margin:6px 0;border:0;
+
+<style id="gh-office-load-lock">
+  #load{background:#f3f6fa!important;z-index:2147483647!important;pointer-events:all!important;color:#173b67;font-weight:700;font-size:18px}
+  body:not(.gh-office-ready) .app{visibility:hidden!important}
+</style>
+<script>
+(function(){
+  var finished=false;
+  function isLoadFinished(){
+    var el=document.getElementById('load');
+    if(!el)return true;
+    var s=window.getComputedStyle(el);
+    return s.display==='none'||s.visibility==='hidden'||el.classList.contains('hide');
+  }
+  function syncOfficeLock(){
+    if(finished)return;
+    if(isLoadFinished()){
+      finished=true;
+      document.body.classList.add('gh-office-ready');
+      observer.disconnect();
+    }
+  }
+  var observer=new MutationObserver(syncOfficeLock);
+  observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});
+  syncOfficeLock();
+  window.setTimeout(function(){
+    if(finished)return;
+    var el=document.getElementById('load');
+    if(el){
+      el.innerHTML='<div style="text-align:center;line-height:1.8">データの読み込みを完了できませんでした。<br><button type="button" onclick="location.reload()" style="margin-top:12px;padding:10px 18px;border:0;border-radius:7px;background:#1769aa;color:#fff;font-weight:700;cursor:pointer">再読み込み</button></div>';
+    }
+  },20000);
+})();
+</script>
+<style id="gh-office-load-lock">
+  #load{background:#f3f6fa!important;z-index:2147483647!important;pointer-events:all!important;color:#173b67;font-weight:700;font-size:18px}
+  body:not(.gh-office-ready) .app{visibility:hidden!important}
+</style>
+<script>
+(function(){
+  function startOfficeLoadLock(){
+    var finished=false;
+    function isLoadFinished(){
+      var el=document.getElementById('load');
+      if(!el)return true;
+      var s=window.getComputedStyle(el);
+      return s.display==='none'||s.visibility==='hidden'||el.classList.contains('hide');
+    }
+    function syncOfficeLock(){
+      if(finished)return;
+      if(isLoadFinished()){
+        finished=true;
+        document.body.classList.add('gh-office-ready');
+        observer.disconnect();
+      }
+    }
+    var observer=new MutationObserver(syncOfficeLock);
+    observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});
+    syncOfficeLock();
+    window.setTimeout(function(){
+      if(finished)return;
+      var el=document.getElementById('load');
+      if(el){
+        el.innerHTML='<div style="text-align:center;line-height:1.8">データの読み込みを完了できませんでした。<br><button type="button" onclick="location.reload()" style="margin-top:12px;padding:10px 18px;border:0;border-radius:7px;background:#1769aa;color:#fff;font-weight:700;cursor:pointer">再読み込み</button></div>';
+      }
+    },20000);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startOfficeLoadLock,{once:true});
+  else startOfficeLoadLock();
+})();
+</script>
+  </head>
+    <body>
+
+
+<script>
+document.addEventListener('DOMContentLoaded',function(){
+  var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  var remove=[],node;
+  while(node=walker.nextNode()){
+    if(node.nodeValue&&node.nodeValue.trim()==='background:#f3f6fa;pointer-events:all')remove.push(node);
+  }
+  remove.forEach(function(n){n.remove();});
+},{once:true});
+</script>
+  <body>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial;background:#f3f6fa;color:#243247}.app{display:flex;min-height:100vh}aside{width:210px;background:#173b67;color:#fff;padding:22px}nav button{display:block;width:100%;padding:11px;margin:6px 0;border:0;border-radius:8px;background:transparent;color:#fff;text-align:left}main{flex:1;padding:28px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.card,.doc{background:#fff;border:1px solid #dce5ef;border-radius:12px;padding:18px}.doc{text-align:left}.doc b,.doc small{display:block}.hide{display:none!important}section{margin-top:18px}input,select,textarea{width:100%;box-sizing:border-box;padding:9px;margin:5px 0 10px;border:1px solid #ccd6e0;border-radius:6px}.btn{padding:10px 16px;border:0;border-radius:7px;background:#1769aa;color:#fff}.modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center}.box{background:#fff;padding:22px;border-radius:12px;width:min(540px,92vw);max-height:88vh;overflow:auto}.item{display:grid;grid-template-columns:1fr 150px;gap:8px}.total{text-align:right;font-size:20px;font-weight:bold;margin:10px 0}table{width:100%;background:#fff;border-collapse:collapse}th,td{padding:9px;border-bottom:1px solid #e5eaf0;text-align:left}#load{position:fixed;inset:0;background:#fff9;display:flex;align-items:center;justify-content:center;z-index:9}</style>
+<script>
+document.addEventListener('DOMContentLoaded',function(){
+  var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),node;
+  while(node=walker.nextNode()){
+    if(node.nodeValue&&node.nodeValue.indexOf('background:#f3f6fa;pointer-events:all')!==-1){
+      node.nodeValue=node.nodeValue.replace('background:#f3f6fa;pointer-events:all','');
+    }
+  }
+},{once:true});
+</script><div id="load">読み込んでいます…</div><div class="app"><aside><h2>GH OFFICE</h2><nav><button onclick="page('home')">ホーム</button><button onclick="page('history')">作成履歴</button><button onclick="page('settings')">設定</button></nav></aside><main><h1 id="title">ホーム</h1><section id="home"><p>帳票の作成・保存・送信をひとつに</p><div class="grid"><div class="card">利用者数<br><b id="ac">8</b></div><div class="card">今月作成<br><b id="mc">4</b></div><div class="card">登録帳票<br><b>9</b></div></div><h2>帳票を作成</h2><div id="docs" class="grid"></div></section><section id="residents" class="hide"><table><thead><tr><th>氏名</th><th>ホーム</th><th>受給者証番号</th><th>支給市町村</th></tr></thead><tbody id="rr"></tbody></table><datalist id="muniList"><option value="佐賀市"><option value="多久市"><option value="小城市"><option value="神埼市"><option value="唐津市"><option value="鳥栖市"><option value="武雄市"><option value="伊万里市"><option value="鹿島市"><option value="嬉野市"></datalist><div style="font-size:12px;color:#475569;margin-top:6px">支給市町村は GH AI の利用者編集で登録・変更します。法定代理受領通知書の「支給元市町村名」に入ります（未登録のときは佐賀市）。</div></section><section id="history" class="hide"><table><thead><tr><th>作成日</th><th>利用者</th><th>帳票</th><th>対象月</th><th>ファイル</th></tr></thead><tbody id="hr"></tbody></table></section><section id="settings" class="hide"><div class="card"><label>法人名<input id="companyName"></label><label>法人番号<input id="corporateNumber" inputmode="numeric" maxlength="13" placeholder="13桁の数字"></label><label>事業所名<input id="officeName"></label><label>事業所番号<input id="officeNo"></label><label>住所<input id="address"></label><label>電話<input id="phone"></label><label>保存先フォルダID<input id="outputFolderId"></label><label>電子印鑑<input type="file" id="seal"></label><button class="btn" onclick="saveSet()">設定保存</button></div><div class="card" id="fsCard" style="margin-top:16px"><h2 style="margin-top:0">消防訓練の書類</h2><p style="font-size:13px;color:#666;margin:0 0 10px">ここは共通の設定です。建物ごとの提出先（消防署）・防火管理者・用途は、GH DAILY REPORT の 設定 →「消防署の登録」「建物の登録」で決められ、そちらが優先されます。事業所名と電話は上の設定から、防火対象物の名称・所在地・人数は「建物の登録」から自動で入ります。</p><label>提出先（消防本部・消防組合など）<input id="fsDest1" placeholder="例：○○地区広域消防組合"></label><label>宛名（消防署長）<input id="fsDest2" placeholder="例：○○消防署長"></label><label>防火（防災）管理者の氏名<input id="fsManager"></label><label>用途（消防法の項）<input id="fsUsage" placeholder="例：（ 6 ）項ロ"></label><p style="font-size:13px;color:#666;margin:10px 0 6px">出火を想定する階・部屋は、GH DAILY REPORT の 設定 →「建物の登録」で建物ごとに決めます。下は、書類を作るときに最初から入る内容です（作るときに変えることもできます）。</p><label>訓練の開始時刻<input id="fsStart" type="time"></label><label>訓練の終了時刻<input id="fsEnd" type="time"></label><label>参加する従業員の人数<input id="fsStaff" type="number" min="0" max="99"></label><label>訓練の概要（計画書）<textarea id="fsPlanSum" rows="5" placeholder="1行に1つずつ"></textarea></label><label>訓練の概要（結果報告書）<textarea id="fsRepSum" rows="5" placeholder="1行に1つずつ"></textarea></label><p style="font-size:12px;color:#666;margin:-4px 0 10px">障害支援区分4以上の方がおおむね8割を超える場合は「（6）項ロ」、そうでない場合は「（6）項ハ」です。最終的には管轄の消防署の判断になります。</p><div id="fsState" style="font-size:13px;color:#666;margin:6px 0"></div><button class="btn" onclick="fsSave()">消防訓練の書類を保存</button></div><div class="card" id="msCard" style="margin-top:16px"><h2 style="margin-top:0">食事の自動連絡</h2><p style="font-size:13px;color:#666;margin:0 0 10px">毎日決まった時刻に、食事数を業者へLINEで自動送信します。食事申込アプリの「当日の変更締切」もここで決めます。</p><label>業者への自動送信<select id="msEnabled"><option value="1">送る</option><option value="0">送らない</option></select></label><label>送信時刻<input id="msTime" type="time"></label><div style="margin:6px 0 10px"><div style="font-weight:700;margin-bottom:4px">送る内容</div><label style="display:inline-flex;gap:4px;margin-right:14px"><input type="checkbox" id="msTodayD" style="width:auto">当日の夕食</label><label style="display:inline-flex;gap:4px;margin-right:14px"><input type="checkbox" id="msTomoB" style="width:auto">翌日の朝食</label><label style="display:inline-flex;gap:4px"><input type="checkbox" id="msTomoD" style="width:auto">翌日の夕食</label></div><label>食事申込アプリ：当日の朝食の変更締切<input id="msLockB" type="time"></label><label>食事申込アプリ：当日の夕食の変更締切<input id="msLockD" type="time"></label><h3>LINEの設定</h3><label>チャネルアクセストークン<input id="msToken" type="password" autocomplete="off" placeholder="変更するときだけ入力"></label><label>事務所グループのID<input id="msOfficeTo"></label><label>業者のID<input id="msVendorTo"></label><div id="msState" style="font-size:13px;color:#666;margin:6px 0"></div><button class="btn" onclick="msSave()">食事の自動連絡を保存</button></div></section></main></div><div id="modal" class="modal hide"><div class="box"><h2 id="mt">領収書を作成</h2><label>利用者<select id="resident"></select></label><div id="allNote" style="font-size:12px;color:#666;margin:-4px 0 8px"></div><label>対象月<input id="ym" type="month"></label><h3>請求項目・金額</h3><div id="items"><div class="item"><input class="il" placeholder="項目名"><input class="ia" type="number" min="0" value="0" placeholder="金額"></div><div class="item"><input class="il" placeholder="項目名"><input class="ia" type="number" min="0" value="0" placeholder="金額"></div><div class="item"><input class="il" placeholder="項目名"><input class="ia" type="number" min="0" value="0" placeholder="金額"></div><div class="item"><input class="il" placeholder="項目名"><input class="ia" type="number" min="0" value="0" placeholder="金額"></div></div><button class="btn" type="button" onclick="addItem('追加項目',0)">項目を追加</button><div class="total">合計：￥<span id="total">0</span></div><label><span id="memoLabel">備考</span><textarea id="memo"></textarea></label><button class="btn" onclick="makePdf()">PDFを作成・保存</button> <button class="btn" onclick="closeM()">閉じる</button></div></div><script>var A={residents:[],office:{}},T="invoice",N={invoice:"利用者請求書",receipt:"領収書",legal:"法定代理受領通知書",manager:"金銭管理者宛請求書",service:"サービス提供実績記録",fireplan:"消防訓練計画書",firereport:"消防訓練報告書",evacuation:"避難確保計画書"};function g(x){return document.getElementById(x)}function page(id){["home","residents","history","settings"].forEach(function(x){g(x).classList.toggle("hide",x!==id)});g("title").textContent={home:"ホーム",residents:"利用者情報",history:"作成履歴",settings:"設定"}[id]}function render(d){A=d;var st=(d.office&&d.office.settings)||{};["companyName","officeName","address","phone","outputFolderId"].forEach(function(k){g(k).value=st[k]||""});var ds=d.office.documents||[],rs=d.residents.filter(function(r){return !r.deleted});g("ac").textContent=rs.length;g("mc").textContent=ds.length;g("docs").innerHTML="";Object.keys(N).forEach(function(t){var b=document.createElement("button");b.className="doc";b.innerHTML="<b>"+N[t]+"</b><small>作成・PDF保存</small>";b.onclick=function(){openM(t)};g("docs").appendChild(b)});g("resident").innerHTML="<option value='ALL'>★ 全員分（まとめて作成）</option>"+rs.map(function(r){return "<option value='"+r.id+"'>"+r.name+"</option>"}).join("");g("rr").innerHTML=rs.map(function(r){var ro=((d.office&&d.office.residentOffice)||{})[r.id]||{};return "<tr><td>"+r.name+"</td><td>"+(r.home||"-")+"</td><td><input data-rid='"+r.id+"' value='"+(ro.recipientNumber||"")+"' placeholder='10桁の数字' maxlength='10' style='width:11em' onchange='saveJuk(this)'></td><td title='GH AI の利用者編集で変更できます'>"+(r.municipality||ro.municipality||"佐賀市")+"</td></tr>"}).join("");g("hr").innerHTML=ds.map(function(x){return "<tr><td>"+(x.createdAt||"").slice(0,10)+"</td><td>"+x.residentName+"</td><td>"+N[x.type]+"</td><td>"+x.ym+"</td><td><a target='_blank' href='"+x.url+"'>開く</a></td></tr>"}).join("");g("load").classList.add("hide")}function openM(t){T=t;g("memoLabel").textContent=t==="receipt"?"但し書き":"備考";g("memo").value=t==="invoice"?"水道料金：円\nガス代：円\n電気代：円":"";g("mt").textContent=N[t]+"を作成";g("ym").value=new Date().toISOString().slice(0,7);g("items").innerHTML="";(T==="invoice"?["訓練等給付費自己負担額","家賃（補足給付費を除く）","食費（朝食）","食費（夕食）","水光熱費","その他日用品費","共益費","特定障害者特別給付費（家賃補助）","生活保護費（家賃補助）"]:["家賃","食費","水道光熱費","日用品費"]).forEach(function(x){addItem(x,0)});g("modal").classList.remove("hide");g("ym").onchange=loadUsage;g("resident").onchange=function(){allNote_();if(T==="invoice")loadInvoiceDefaults();else loadUsage()};allNote_();if(T==="invoice")loadInvoiceDefaults();else loadUsage()}function allNote_(){var n=g('allNote');if(!n)return;n.textContent=(g('resident').value==='ALL')?(T==='invoice'?'全員分は、各利用者に保存されている請求項目・金額で作ります。食費の回数はその月の記録から入ります。':'全員分は、下の項目・金額を全員に同じ内容で作ります。'):''}
+function loadInvoiceDefaults(){if(T!=='invoice')return;var rid=g('resident').value;if(rid==='ALL')return;google.script.run.withSuccessHandler(function(saved){if(!saved||!saved.length){loadUsage();return}g('items').innerHTML='';saved.forEach(function(x){addItem(x.label,0);var row=g('items').lastElementChild,p=row.querySelector('.ip'),q=row.querySelector('.iq');p.value=x.unitPrice||0;q.value=x.quantity||1;p.oninput()});loadUsage()}).withFailureHandler(fail).getInvoiceDefaults(rid)}function loadUsage(){if(['invoice','receipt','service'].indexOf(T)<0)return;var rid=g('resident').value,ym=g('ym').value;if(!rid||rid==='ALL'||!ym)return;google.script.run.withSuccessHandler(function(s){if(T==='invoice'){Array.from(document.querySelectorAll('.item')).forEach(function(row){var l=row.querySelector('.il'),p=row.querySelector('.ip'),q=row.querySelector('.iq');if(!l||!p||!q)return;if(l.value==='食費（朝食）'){p.value=(s.breakfastPrice!=null?s.breakfastPrice:250);q.value=s.breakfastCount;p.oninput()}if(l.value==='食費（夕食）'){p.value=(s.dinnerPrice!=null?s.dinnerPrice:500);q.value=s.dinnerCount;p.oninput()}if(l.value==='特定障害者特別給付費（家賃補助）'){p.value=s.rentSubsidy?-Number(s.subsidyAmount||10000):0;q.value=1;p.oninput()}if(/^生活保護費?[（(]家賃補助[)）]$/.test(l.value)){l.value='生活保護費（家賃補助）';p.value=s.welfare?-Number(s.welfareAmount||15000):0;q.value=1;p.oninput()}if(l.value==='家賃（補足給付費を除く）'&&s.rentPrice&&(!Number(p.value)||Number(p.value)===Number(s.commonRent||0))){p.value=s.rentPrice;p.oninput()}if(l.value==='共益費'&&s.commonFeePrice&&(!Number(p.value)||Number(p.value)===Number(s.commonFeeDefault||0))){p.value=s.commonFeePrice;p.oninput()}})}else if(T==='receipt'){var food=Array.from(document.querySelectorAll('.item')).find(function(row){return row.querySelector('.il').value==='食費'});if(food){food.querySelector('.il').value='食費（朝食 '+s.breakfastCount+'回）';food.querySelector('.ia').value=s.breakfastAmount}addItem('食費（夕食 '+s.dinnerCount+'回）',s.dinnerAmount);sum()}else{g('items').innerHTML='';addItem('在所日数 '+s.homeDates.length+'日',0);addItem('外泊日 '+(s.awayDates.join('、')||'なし'),0);addItem('朝食提供 '+s.breakfastCount+'回',0);addItem('夕食提供 '+s.dinnerCount+'回',0)}}).withFailureHandler(fail).getUsageSummary(rid,ym)}
+function addItem(label,amount){var d=document.createElement("div");d.className="item";if(T==="invoice"){d.style.gridTemplateColumns="2fr 110px 80px 110px";d.innerHTML="<input class='il' placeholder='利用項目'><input class='ip' type='number' value='0' placeholder='単価'><input class='iq' type='number' min='0' value='1' placeholder='数量'><input class='ia' type='number' value='0' placeholder='金額'>";d.querySelector(".ip").oninput=d.querySelector(".iq").oninput=function(){d.querySelector(".ia").value=Number(d.querySelector(".ip").value||0)*Number(d.querySelector(".iq").value||0);sum()};var ia_=d.querySelector(".ia");ia_.oninput=sum;ia_.onchange=function(){var amt=Number(ia_.value||0),p_=d.querySelector(".ip"),q_=d.querySelector(".iq"),n_=Number(q_.value||0);if(n_>=1&&amt%n_===0){p_.value=amt/n_}else{q_.value=1;p_.value=amt}sum()}}else{d.innerHTML="<input class='il' placeholder='項目名'><input class='ia' type='number' min='0' value='0' placeholder='金額'>";d.querySelector(".ia").value=amount||0;d.querySelector(".ia").oninput=sum}d.querySelector(".il").value=label||"";g("items").appendChild(d);sum()}function sum(){var n=Array.from(document.querySelectorAll(".ia")).reduce(function(a,x){return a+Number(x.value||0)},0);g("total").textContent=n.toLocaleString("ja-JP")}function closeM(){g("modal").classList.add("hide")}function makePdf(){var items=Array.from(document.querySelectorAll(".item")).map(function(r){return{label:r.querySelector(".il").value,unitPrice:r.querySelector(".ip")?Number(r.querySelector(".ip").value||0):Number(r.querySelector(".ia").value||0),quantity:r.querySelector(".iq")?Number(r.querySelector(".iq").value||0):1,amount:Number(r.querySelector(".ia").value||0)}});g("load").classList.remove("hide");if(T==="invoice"&&g("resident").value!=="ALL")google.script.run.saveInvoiceDefaults(g("resident").value,items);google.script.run.withSuccessHandler(function(res){g("load").classList.add("hide");closeM();if(res&&res.all){alert(res.count+"名ぶん作成しました。\n"+res.made.join("、")+((res.skipped&&res.skipped.length)?"\n\n項目が無いため作成しなかった方："+res.skipped.join("、"):""))}else{alert("PDFをドライブに保存し、この端末にもダウンロードしました")}}).withFailureHandler(fail).createPdf({type:T,residentId:g("resident").value,ym:g("ym").value,memo:g("memo").value,items:items})}function saveSet(){var v={};["companyName","officeName","address","phone","outputFolderId"].forEach(function(k){v[k]=g(k).value});g("load").classList.remove("hide");google.script.run.withSuccessHandler(function(){var f=g("seal").files[0];if(!f){g("load").classList.add("hide");alert("設定を保存しました");return}var r=new FileReader();r.onload=function(){google.script.run.withSuccessHandler(function(){g("load").classList.add("hide");alert("設定と電子印鑑を保存しました")}).withFailureHandler(fail).saveSeal(r.result)};r.readAsDataURL(f)}).withFailureHandler(fail).saveSettings(v)}function saveJuk(el){var id=el.getAttribute("data-rid"),v=String(el.value||"").replace(/[^0-9]/g,"");el.value=v;A.office=A.office||{};A.office.residentOffice=A.office.residentOffice||{};A.office.residentOffice[id]=Object.assign({},A.office.residentOffice[id]||{},{recipientNumber:v});google.script.run.withFailureHandler(fail).saveResident(id,{recipientNumber:v})}
+function saveMuni(el){var id=el.getAttribute("data-mid"),v=String(el.value||"").trim();A.office=A.office||{};A.office.residentOffice=A.office.residentOffice||{};A.office.residentOffice[id]=Object.assign({},A.office.residentOffice[id]||{},{municipality:v});el.style.background="#f0fdf4";google.script.run.withFailureHandler(fail).saveResident(id,{municipality:v})}
+function fail(e){g("load").classList.add("hide");alert(e.message||e)}window.onload=function(){google.script.run.withSuccessHandler(render).withFailureHandler(fail).getAppData()};</script>    
+  
+
+<script>(function(){var baseRender=render;render=function(d){baseRender(d);var s=(d.office&&d.office.settings)||{};["companyName","officeName","address","phone","outputFolderId"].forEach(function(k){if(g(k))g(k).value=s[k]||"";});var input=g("seal");if(input&&!g("sealStatus")){var p=document.createElement("div");p.id="sealStatus";p.style.margin="0 0 12px";p.style.color=s.sealDataUrl?"#18794e":"#6b7280";p.textContent=s.sealDataUrl?"電子印鑑：登録済み":"電子印鑑：未登録";input.parentNode.appendChild(p);}};})();</script><
+  
+<style>
+#officePaymentDashboard{margin-bottom:18px}.off-card{background:#fff;border-radius:14px;padding:18px;margin:0 0 16px;box-shadow:0 2px 10px rgba(15,23,42,.08)}
+.off-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.off-stat{padding:14px;border-radius:12px;text-align:center;background:#f1f5f9}.off-stat b{display:block;font-size:25px}.off-stat.ok{background:#dcfce7}.off-stat.warn{background:#fef3c7}
+.off-week-wrap{overflow-x:auto}.off-week{width:100%;min-width:920px;border-collapse:collapse}.off-week th,.off-week td{border:1px solid #dbe3ec;padding:8px;vertical-align:top}.off-week th{background:#eff6ff}.off-event{display:block;padding:7px;margin-bottom:6px;border-radius:7px;background:#dbeafe;border-left:4px solid #2563eb;font-size:12px}.off-pay{background:#fef3c7;border-left-color:#d97706}.off-paid{background:#dcfce7;border-left-color:#16a34a;color:#64748b}.off-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.off-nav strong{margin:auto}
+.off-pay-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}.off-pay-row{display:flex;gap:8px;align-items:flex-start;padding:10px;border:1px solid #e2e8f0;border-radius:9px}.off-pay-row input{width:auto;margin-top:4px}
+.off-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;overflow:auto;padding:25px}.off-modal-box{max-width:760px;margin:auto;background:#fff;border-radius:14px;padding:20px}.off-days{display:flex;gap:7px;flex-wrap:wrap}.off-days label{display:flex;gap:4px;align-items:center;border:1px solid #cbd5e1;border-radius:8px;padding:7px}.off-days input{width:auto;margin:0}
+@media(max-width:650px){.off-stats{grid-template-columns:1fr}.off-nav strong{width:100%;order:-1;margin:0}.off-modal{padding:8px}}
+</style>
+<script>
+var OFFICE_WEEK_OFFSET=0;
+function officeInitPay(){
+  APP.office=APP.office||{};
+  APP.office.paymentItems=Array.isArray(APP.office.paymentItems)?APP.office.paymentItems:[];
+  APP.office.paymentTypes=Array.isArray(APP.office.paymentTypes)?APP.office.paymentTypes:[];
+  APP.office.paymentMethods=Array.isArray(APP.office.paymentMethods)?APP.office.paymentMethods:[];
+  APP.office.paymentStatus=APP.office.paymentStatus||{};
+  ['家賃','水道代','ガス代','電気代','日用品費','その他'].forEach(function(x){if(APP.office.paymentTypes.indexOf(x)<0)APP.office.paymentTypes.push(x)});
+  ['振込','直接持参','口座振替','現金'].forEach(function(x){if(APP.office.paymentMethods.indexOf(x)<0)APP.office.paymentMethods.push(x)});
+}
+function officeIso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function officeAddDays(iso,n){var p=iso.split('-').map(Number),d=new Date(p[0],p[1]-1,p[2]);d.setDate(d.getDate()+n);return officeIso(d)}
+function officeMonday(){
+  var d=new Date(),diff=(d.getDay()+6)%7;d.setDate(d.getDate()-diff+OFFICE_WEEK_OFFSET*7);return officeIso(d)
+}
+function officeOccurs(item,date){
+  var p=date.split('-').map(Number),d=new Date(p[0],p[1]-1,p[2]);
+  if(item.cycle==='monthly')return Number(item.monthDay||1)===d.getDate();
+  return (item.weekdays||[]).map(Number).indexOf(d.getDay())>=0;
+}
+function officePayer(item){
+  if(item.payer==='company'||!item.payer)return '会社';
+  var r=(APP.residents||[]).find(function(x){return String(x.id)===String(item.payer)});
+  return r?r.name:'利用者';
+}
+function officePayKey(item,date){return item.id+'|'+date}
+function officePaid(item,date){return !!APP.office.paymentStatus[officePayKey(item,date)]}
+function officeMoney(n){return Number(n||0)?Number(n).toLocaleString()+'円':''}
+function officeMonthEvents(){
+  var now=new Date(),ym=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0'),last=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(),out=[];
+  APP.office.paymentItems.forEach(function(item){for(var i=1;i<=last;i++){var date=ym+'-'+String(i).padStart(2,'0');if(officeOccurs(item,date))out.push({item:item,date:date})}});
+  return out.sort(function(a,b){return a.date.localeCompare(b.date)})
+}
+function officePersist(patch){
+  // patch を渡したときは、その分だけ保存します（画面が持っている古い一覧で
+  // 他の端末の変更を上書きしないため）。渡さないときは一覧だけ保存します。
+  var payload=patch||{paymentItems:APP.office.paymentItems,paymentTypes:APP.office.paymentTypes,paymentMethods:APP.office.paymentMethods};
+  google.script.run.withSuccessHandler(function(r){if(r&&r.office)APP.office=r.office;officeMount()}).withFailureHandler(err).saveOfficeTimeline(payload);
+}
+function officeKV_(k,on){var o={};o[k]=on?true:null;return o;}
+function officeTogglePaid(id,date,checked){
+  var item=APP.office.paymentItems.find(function(x){return x.id===id});if(!item)return;
+  var key=officePayKey(item,date);if(checked)APP.office.paymentStatus[key]=true;else delete APP.office.paymentStatus[key];
+  officeMount();officePersist({paymentStatus:officeKV_(key,checked)});
+}
+function officeMonthStatusHtml(){
+  var ev=officeMonthEvents(),paid=ev.filter(function(x){return officePaid(x.item,x.date)}).length,unpaid=ev.length-paid;
+  var rows=ev.map(function(x){var it=x.item,p=officePaid(it,x.date);return '<label class="off-pay-row"><input type="checkbox" '+(p?'checked':'')+' onchange="officeTogglePaid(\''+it.id+'\',\''+x.date+'\',this.checked)"><span><b>'+h(x.date.slice(5).replace('-','/'))+' '+h(it.label)+'</b><br>'+h(officePayer(it))+' / '+h(it.method||'未設定')+(it.amount?' / '+h(officeMoney(it.amount)):'')+(p?' <b style="color:#15803d">✅支払済み</b>':' <b style="color:#b45309">未払い</b>')+'</span></label>'}).join('');
+  return '<div class="off-card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><h2>今月の支払い状況</h2><button onclick="officePaymentManager()">支払い項目を設定</button></div><div class="off-stats"><div class="off-stat"><b>'+ev.length+'</b>予定</div><div class="off-stat ok"><b>'+paid+'</b>支払済み</div><div class="off-stat warn"><b>'+unpaid+'</b>未払い</div></div><div class="off-pay-list" style="margin-top:12px">'+(rows||'<div class="notice">支払い予定は未登録です。</div>')+'</div></div>';
+}
+function officeTimelineHtml(){
+  var start=officeMonday(),days=[],labs=['月','火','水','木','金','土','日'];for(var i=0;i<7;i++)days.push(officeAddDays(start,i));
+  var head='<tr>'+days.map(function(d,i){return '<th>'+h(d.slice(5).replace('-','/'))+'（'+labs[i]+'）</th>'}).join('')+'</tr>';
+  var cells=days.map(function(date){
+    var items=[];
+    (APP.companySchedules||[]).filter(function(s){return s.date===date}).forEach(function(s){items.push({time:s.time||'99:99',html:'<div class="off-event"><b>'+h(s.time||'')+' '+h(s.title||'会社予定')+'</b>'+(s.place?'<br>'+h(s.place):'')+'</div>'})});
+    APP.office.paymentItems.filter(function(x){return officeOccurs(x,date)}).forEach(function(it){var p=officePaid(it,date);items.push({time:it.time||'99:98',html:'<label class="off-event off-pay '+(p?'off-paid':'')+'"><input type="checkbox" style="width:auto" '+(p?'checked':'')+' onchange="officeTogglePaid(\''+it.id+'\',\''+date+'\',this.checked)"> <b>'+h(it.time||'')+' '+h(it.label)+'</b><br>'+h(officePayer(it))+' / '+h(it.method||'未設定')+(p?' / ✅支払済み':'')+'</label>'})});
+    items.sort(function(a,b){return a.time.localeCompare(b.time)});
+    return '<td>'+(items.length?items.map(function(x){return x.html}).join(''):'－')+'</td>';
+  }).join('');
+  return '<div class="off-card"><h2>会社予定・支払いタイムライン</h2><div class="off-nav"><button onclick="OFFICE_WEEK_OFFSET--;officeMount()">← 前の週</button><button onclick="OFFICE_WEEK_OFFSET=0;officeMount()">今週</button><strong>'+h(start)+' ～ '+h(days[6])+'</strong><button onclick="OFFICE_WEEK_OFFSET++;officeMount()">次の週 →</button></div><div class="off-week-wrap"><table class="off-week"><thead>'+head+'</thead><tbody><tr>'+cells+'</tr></tbody></table></div><div class="notice">青色はGH DAILY REPORTの会社予定、黄色は支払い予定、緑色は支払い済みです。</div></div>';
+}
+function officeMount(){
+  officeInitPay();
+  var home=g('home');if(!home)return;
+  var old=g('officePaymentDashboard');if(old)old.remove();
+  var box=document.createElement('div');box.id='officePaymentDashboard';box.innerHTML=officeMonthStatusHtml()+officeTimelineHtml();
+  home.insertBefore(box,home.firstChild);
+}
+var officeRenderBase_=render;
+render=function(d){officeRenderBase_(d);officeMount()};
+function officeCloseModal(){var x=g('officePaymentModal');if(x)x.remove()}
+function officePaymentManager(){
+  officeInitPay();
+  var rows=APP.office.paymentItems.map(function(it){var cycle=it.cycle==='monthly'?'毎月'+Number(it.monthDay||1)+'日':'毎週 '+(it.weekdays||[]).map(function(x){return ['日','月','火','水','木','金','土'][Number(x)]}).join('・');return '<div class="off-pay-row"><span style="flex:1"><b>'+h(it.label)+'</b><br>'+h(officePayer(it))+' / '+h(it.method||'')+' / '+h(cycle)+'</span><button onclick="officePaymentForm(\''+it.id+'\')">編集</button></div>'}).join('');
+  document.body.insertAdjacentHTML('beforeend','<div class="off-modal" id="officePaymentModal"><div class="off-modal-box"><button onclick="officeCloseModal()">閉じる</button><h2>支払い項目設定</h2><button onclick="officePaymentForm()">＋ 支払い項目を追加</button><button onclick="officeAddType()">項目名を追加</button><button onclick="officeAddMethod()">支払い方法を追加</button><div style="margin-top:12px">'+(rows||'<div class="notice">未登録です。</div>')+'</div></div></div>');
+}
+function officePaymentForm(id){
+  officeCloseModal();var it=id?APP.office.paymentItems.find(function(x){return x.id===id}):null;
+  if(!it)it={id:'',label:'家賃',payer:'company',method:'振込',cycle:'monthly',monthDay:1,weekdays:[],time:'',amount:'',note:''};
+  var types=APP.office.paymentTypes.map(function(x){return '<option '+(x===it.label?'selected':'')+'>'+h(x)+'</option>'}).join('');
+  var methods=APP.office.paymentMethods.map(function(x){return '<option '+(x===it.method?'selected':'')+'>'+h(x)+'</option>'}).join('');
+  var payers='<option value="company">会社</option>'+APP.residents.filter(function(r){return !r.deleted}).map(function(r){return '<option value="'+h(r.id)+'" '+(String(r.id)===String(it.payer)?'selected':'')+'>'+h(r.name)+'</option>'}).join('');
+  if(it.payer==='company')payers=payers.replace('<option value="company">','<option value="company" selected>');
+  var days=[1,2,3,4,5,6,0].map(function(d){return '<label><input type="checkbox" name="offWd" value="'+d+'" '+((it.weekdays||[]).map(Number).indexOf(d)>=0?'checked':'')+'>'+['日','月','火','水','木','金','土'][d]+'</label>'}).join('');
+  document.body.insertAdjacentHTML('beforeend','<div class="off-modal" id="officePaymentModal"><div class="off-modal-box"><button onclick="officePaymentManager()">← 戻る</button><h2>'+(id?'支払い項目を編集':'支払い項目を追加')+'</h2><label>項目名</label><select id="offLabel">'+types+'</select><label>誰の支払いか</label><select id="offPayer">'+payers+'</select><label>支払い方法</label><select id="offMethod">'+methods+'</select><label>繰り返し</label><select id="offCycle" onchange="officeCycleView()"><option value="weekly" '+(it.cycle==='weekly'?'selected':'')+'>毎週（曜日を選択）</option><option value="monthly" '+(it.cycle==='monthly'?'selected':'')+'>毎月（支払日を指定）</option></select><div id="offWeekly"><label>曜日（複数選択可）</label><div class="off-days">'+days+'</div></div><div id="offMonthly"><label>毎月の支払日</label><input type="number" id="offMonthDay" min="1" max="31" value="'+Number(it.monthDay||1)+'"></div><label>時間</label><input type="time" id="offTime" value="'+h(it.time||'')+'"><label>金額（任意）</label><input type="number" id="offAmount" min="0" value="'+h(it.amount||'')+'"><label>備考</label><textarea id="offNote">'+h(it.note||'')+'</textarea><button onclick="officeSavePayment(\''+(id||'')+'\')">保存</button>'+(id?'<button class="danger" onclick="officeDeletePayment(\''+id+'\')">削除</button>':'')+'</div></div>');
+  officeCycleView();
+}
+function officeCycleView(){var w=g('offWeekly'),m=g('offMonthly'),weekly=g('offCycle').value==='weekly';w.style.display=weekly?'block':'none';m.style.display=weekly?'none':'block'}
+function officeSavePayment(id){
+  var cycle=g('offCycle').value,wds=Array.from(document.querySelectorAll('input[name="offWd"]:checked')).map(function(x){return Number(x.value)});
+  if(cycle==='weekly'&&!wds.length)return alert('曜日を1つ以上選択してください');
+  var it={id:id||('pay_'+Date.now()),label:g('offLabel').value,payer:g('offPayer').value,method:g('offMethod').value,cycle:cycle,weekdays:wds,monthDay:Math.max(1,Math.min(31,Number(g('offMonthDay').value)||1)),time:g('offTime').value,amount:Number(g('offAmount').value)||0,note:g('offNote').value.trim()};
+  if(id){var n=APP.office.paymentItems.findIndex(function(x){return x.id===id});if(n>=0)APP.office.paymentItems[n]=it}else APP.office.paymentItems.push(it);
+  officeCloseModal();officePersist({paymentItemUpsert:it});
+}
+function officeDeletePayment(id){if(!confirm('この支払い項目を削除しますか？'))return;APP.office.paymentItems=APP.office.paymentItems.filter(function(x){return x.id!==id});officeCloseModal();officePersist({paymentItemDelete:id})}
+function officeAddType(){var x=prompt('追加する支払い項目名');if(!x)return;x=x.trim();if(x&&APP.office.paymentTypes.indexOf(x)<0)APP.office.paymentTypes.push(x);officeCloseModal();officePersist({paymentTypeAdd:x})}
+function officeAddMethod(){var x=prompt('追加する支払い方法');if(!x)return;x=x.trim();if(x&&APP.office.paymentMethods.indexOf(x)<0)APP.office.paymentMethods.push(x);officeCloseModal();officePersist({paymentMethodAdd:x})}
+</script><script>
+(function(){
+  var tries=0;
+  function boot(){
+    tries++;
+    try{
+      if(typeof APP!=='undefined' && APP && APP.office && document.getElementById('home') && typeof officeMount==='function'){
+        officeMount();
+        return;
+      }
+    }catch(e){}
+    if(tries<40)setTimeout(boot,250);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+})();
+</script><script>
+(function(){
+  function loadOfficeDashboard(){
+    if(typeof google==='undefined'||!google.script||!google.script.run)return setTimeout(loadOfficeDashboard,500);
+    google.script.run.withSuccessHandler(function(d){
+      try{
+        window.APP=d||{residents:[],office:{}};
+        APP=window.APP;
+        if(typeof officeMount==='function')officeMount();
+      }catch(e){console.error('office dashboard',e)}
+    }).withFailureHandler(function(e){console.error('office dashboard load',e)}).getAppData();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(loadOfficeDashboard,700)});else setTimeout(loadOfficeDashboard,700);
+})();
+</script><script>
+window.h=window.h||function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+window.g=window.g||function(id){return document.getElementById(id)};
+window.err=window.err||function(e){console.error(e&&e.message?e.message:e)};
+</script><style>
+#officeFeeCard .off-pay-row{background:#fff}.fee-ok{background:#ecfdf5!important;border-color:#86efac!important}#officeDocumentsPage{padding:0}
+</style>
+<script>
+/* 受領の印は今までどおり「その月」に付けます。表示だけ「先月分」と出します（例：11月の画面＝10月分の利用料）。 */
+/* 上の「支払い状況」で選んでいる月に合わせます（12月を表示＝11月分の利用料）。 */
+function officeFeeBase_(){return (typeof officeTargetMonth_v59==='function')?officeTargetMonth_v59():new Date()}
+function officeFeeYm(){var d=officeFeeBase_();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
+function officeFeeMonthLabel(){var m=officeFeeBase_().getMonth();return (m===0?12:m)+'月分'}
+function officeFeeKey(rid){return String(rid)+'|'+officeFeeYm()}
+function officeSrvKey(rid){return 'srv|'+String(rid)+'|'+officeFeeYm()}
+function officeFeeStatusHtml(){
+  APP.office.residentFeeStatus=APP.office.residentFeeStatus||{};
+  var st=APP.office.residentFeeStatus;
+  var people=(APP.residents||[]).filter(function(r){return !r.deleted});
+  var received=people.filter(function(r){return !!st[officeFeeKey(r.id)]}).length;
+  var srvDone=people.filter(function(r){return !!st[officeSrvKey(r.id)]}).length;
+  var rows=people.map(function(r){
+    var ok=!!st[officeFeeKey(r.id)],sv=!!st[officeSrvKey(r.id)];
+    return '<div class="off-pay-row '+(ok&&sv?'fee-ok':'')+'" style="flex-direction:column;gap:6px"><b>'+h(r.name)+'</b>'+
+      '<label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" '+(ok?'checked':'')+' onchange="officeToggleFee(\''+r.id+'\',this.checked)">'+(ok?'<b style="color:#15803d">✅ 利用料 受領済み</b>':'<b style="color:#b45309">利用料 未受領</b>')+'</label>'+
+      '<label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" '+(sv?'checked':'')+' onchange="officeToggleSrv(\''+r.id+'\',this.checked)">'+(sv?'<b style="color:#15803d">✅ サービス提供実績記録票 済み</b>':'<b style="color:#b45309">サービス提供実績記録票 未</b>')+'</label>'+
+    '</div>';
+  }).join('');
+  return '<div class="off-card" id="officeFeeCard"><h2>先月（'+officeFeeMonthLabel()+'）の利用料・サービス提供実績記録票</h2>'+
+    '<div class="off-stats"><div class="off-stat"><b>'+people.length+'</b>利用者</div><div class="off-stat ok"><b>'+received+'</b>利用料 受領済み</div><div class="off-stat warn"><b>'+(people.length-received)+'</b>利用料 未受領</div>'+
+    '<div class="off-stat ok"><b>'+srvDone+'</b>実績記録票 済み</div><div class="off-stat warn"><b>'+(people.length-srvDone)+'</b>実績記録票 未</div></div>'+
+    '<div class="off-pay-list" style="margin-top:12px">'+rows+'</div></div>';
+}
+function officeToggleSrv(rid,checked){
+  APP.office.residentFeeStatus=APP.office.residentFeeStatus||{};
+  var key=officeSrvKey(rid);if(checked)APP.office.residentFeeStatus[key]=true;else delete APP.office.residentFeeStatus[key];
+  officeMount();officePersist({residentFeeStatus:officeKV_(key,checked)});
+}
+function officeToggleFee(rid,checked){
+  APP.office.residentFeeStatus=APP.office.residentFeeStatus||{};
+  var key=officeFeeKey(rid);if(checked)APP.office.residentFeeStatus[key]=true;else delete APP.office.residentFeeStatus[key];
+  officeMount();officePersist({residentFeeStatus:officeKV_(key,checked)});
+}
+function officePersist(patch){
+  // patch を渡したときは、その分だけ保存します（画面が持っている古い一覧で
+  // 他の端末の変更を上書きしないため）。渡さないときは一覧だけ保存します。
+  var payload=patch||{paymentItems:APP.office.paymentItems,paymentTypes:APP.office.paymentTypes,paymentMethods:APP.office.paymentMethods};
+  google.script.run.withSuccessHandler(function(r){if(r&&r.office)APP.office=r.office;officeMount()}).withFailureHandler(err).saveOfficeTimeline(payload);
+}
+function officeKV_(k,on){var o={};o[k]=on?true:null;return o;}
+function officeHideDocuments(){var d=document.getElementById('officeDocumentsPage');if(d)d.classList.add('hide')}
+function officeShowDocuments(){
+  ['home','residents','history','settings'].forEach(function(id){var x=document.getElementById(id);if(x)x.classList.add('hide')});
+  var d=document.getElementById('officeDocumentsPage');if(d)d.classList.remove('hide');
+  var t=document.getElementById('title');if(t)t.textContent='帳票';
+}
+function officeReorganizeHome(){
+  var home=document.getElementById('home'),main=document.querySelector('main'),nav=document.querySelector('aside nav')||document.querySelector('nav');if(!home||!main||!nav)return;
+  var docs=document.getElementById('officeDocumentsPage');
+  if(!docs){docs=document.createElement('section');docs.id='officeDocumentsPage';docs.className='hide';main.appendChild(docs)}
+  if(!document.getElementById('officeDocsNav')){
+    Array.from(nav.querySelectorAll('button')).forEach(function(b){b.addEventListener('click',officeHideDocuments)});
+    var b=document.createElement('button');b.id='officeDocsNav';b.textContent='帳票';b.onclick=officeShowDocuments;nav.insertBefore(b,nav.querySelector('button:last-child')||null);
+  }
+  var heading=Array.from(home.querySelectorAll('h2')).find(function(x){return x.textContent.trim()==='帳票を作成'});
+  if(heading){var card=heading.closest('.card')||heading.parentElement;docs.appendChild(card)}
+}
+var officeMountFeeBase_=officeMount;
+officeMount=function(){
+  officeMountFeeBase_();
+  APP.office.residentFeeStatus=APP.office.residentFeeStatus||{};
+  var dash=document.getElementById('officePaymentDashboard');
+  if(dash&&!document.getElementById('officeFeeCard')){var holder=document.createElement('div');holder.innerHTML=officeFeeStatusHtml();dash.insertBefore(holder.firstElementChild,dash.children[1]||null)}
+  officeReorganizeHome();
+};
+setTimeout(function(){if(typeof APP!=='undefined'&&APP.office)officeMount()},1000);
+</script><script>
+function officeReorganizeHome(){
+  var home=document.getElementById('home'),title=document.getElementById('title');if(!home||!title)return;
+  var main=title.closest('main')||title.parentElement;
+  if(home.parentElement!==main)main.appendChild(home);
+  var oldDocs=document.getElementById('officeDocumentsPage');
+  if(oldDocs&&oldDocs.parentElement!==main)oldDocs.remove();
+  var docs=document.getElementById('officeDocumentsPage');
+  if(!docs){docs=document.createElement('section');docs.id='officeDocumentsPage';docs.className='hide';main.appendChild(docs)}
+  var nav=Array.from(document.querySelectorAll('nav')).find(function(n){return Array.from(n.querySelectorAll('button')).some(function(b){return b.textContent.trim()==='ホーム'})});
+  if(nav&&!document.getElementById('officeDocsNav')){
+    Array.from(nav.querySelectorAll('button')).forEach(function(b){b.addEventListener('click',officeHideDocuments)});
+    var nb=document.createElement('button');nb.id='officeDocsNav';nb.textContent='帳票';nb.onclick=officeShowDocuments;var setting=Array.from(nav.querySelectorAll('button')).find(function(b){return b.textContent.trim()==='設定'});nav.insertBefore(nb,setting||null);
+  }
+  if(!docs.querySelector('button')){
+    var heading=Array.from(home.querySelectorAll('h2')).find(function(x){return x.textContent.trim()==='帳票を作成'});
+    var buttons=Array.from(home.querySelectorAll('button')).filter(function(b){return b.textContent.indexOf('PDF保存')>=0});
+    var source=heading&&heading.parentElement;
+    docs.innerHTML='<div class="card"><h2>帳票を作成</h2><div class="grid" id="officeDocsGrid"></div></div>';
+    var grid=document.getElementById('officeDocsGrid');buttons.forEach(function(b){grid.appendChild(b)});
+    if(heading)heading.remove();
+    if(source&&source!==home&&!source.textContent.trim())source.remove();
+  }
+}
+setTimeout(function(){officeReorganizeHome();if(typeof APP!=='undefined'&&APP.office)officeMount()},1200);
+</script>
+
+<script>
+var officeInitPayBase_v2=officeInitPay;
+officeInitPay=function(){
+  officeInitPayBase_v2();
+  ['消防設備点検','保険料'].forEach(function(x){if(APP.office.paymentTypes.indexOf(x)<0)APP.office.paymentTypes.push(x)});
+};
+function officeCycleLabel_v2(it){
+  if(it.cycle==='weekly')return '毎週 '+(it.weekdays||[]).map(function(x){return ['日','月','火','水','木','金','土'][Number(x)]}).join('・');
+  if(it.cycle==='semiannual')return '半年ごと（'+Number(it.cycleMonth||1)+'月・'+Number(it.monthDay||1)+'日基準）';
+  if(it.cycle==='annual')return '年1回（'+Number(it.cycleMonth||1)+'月'+Number(it.monthDay||1)+'日）';
+  return '毎月'+Number(it.monthDay||1)+'日';
+}
+function officeOccurs(it,date){
+  var d=new Date(date+'T12:00:00'),cycle=it.cycle||'monthly';
+  if(cycle==='weekly')return (it.weekdays||[]).map(Number).indexOf(d.getDay())>=0;
+  var month=d.getMonth()+1,last=new Date(d.getFullYear(),month,0).getDate();
+  var dueDay=Math.min(Math.max(1,Number(it.monthDay||1)),last);
+  if(d.getDate()!==dueDay)return false;
+  if(cycle==='annual')return month===Number(it.cycleMonth||1);
+  if(cycle==='semiannual'){
+    var first=Number(it.cycleMonth||1),second=((first+5)%12)+1;
+    return month===first||month===second;
+  }
+  return true;
+}
+function officePaymentManager(){
+  officeInitPay();
+  var rows=APP.office.paymentItems.map(function(it){return '<div class="off-pay-row"><span style="flex:1"><b>'+h(it.label)+'</b><br>'+h(officePayer(it))+' / '+h(it.method||'')+' / '+h(officeCycleLabel_v2(it))+'</span><button onclick="officePaymentForm(\''+it.id+'\')">編集</button></div>'}).join('');
+  document.body.insertAdjacentHTML('beforeend','<div class="off-modal" id="officePaymentModal"><div class="off-modal-box"><button onclick="officeCloseModal()">閉じる</button><h2>支払い項目設定</h2><button onclick="officePaymentForm()">＋ 支払い項目を追加</button><button onclick="officeAddType()">項目名を追加</button><button onclick="officeAddMethod()">支払い方法を追加</button><div style="margin-top:12px">'+(rows||'<div class="notice">未登録です。</div>')+'</div></div></div>');
+}
+function officePaymentForm(id){
+  officeCloseModal();officeInitPay();
+  var it=id?APP.office.paymentItems.find(function(x){return x.id===id}):null;
+  if(!it)it={id:'',label:'家賃',payer:'company',method:'振込',cycle:'monthly',monthDay:1,cycleMonth:new Date().getMonth()+1,weekdays:[],time:'',amount:'',note:''};
+  var types=APP.office.paymentTypes.map(function(x){return '<option '+(x===it.label?'selected':'')+'>'+h(x)+'</option>'}).join('');
+  var methods=APP.office.paymentMethods.map(function(x){return '<option '+(x===it.method?'selected':'')+'>'+h(x)+'</option>'}).join('');
+  var payers='<option value="company">会社</option>'+APP.residents.filter(function(r){return !r.deleted}).map(function(r){return '<option value="'+h(r.id)+'" '+(String(r.id)===String(it.payer)?'selected':'')+'>'+h(r.name)+'</option>'}).join('');
+  if(it.payer==='company')payers=payers.replace('<option value="company">','<option value="company" selected>');
+  var days=[1,2,3,4,5,6,0].map(function(d){return '<label><input type="checkbox" name="offWd" value="'+d+'" '+((it.weekdays||[]).map(Number).indexOf(d)>=0?'checked':'')+'>'+['日','月','火','水','木','金','土'][d]+'</label>'}).join('');
+  var months=[];for(var m=1;m<=12;m++)months.push('<option value="'+m+'" '+(Number(it.cycleMonth||1)===m?'selected':'')+'>'+m+'月</option>');
+  document.body.insertAdjacentHTML('beforeend','<div class="off-modal" id="officePaymentModal"><div class="off-modal-box"><button onclick="officePaymentManager()">← 戻る</button><h2>'+(id?'支払い項目を編集':'支払い項目を追加')+'</h2><label>項目名</label><select id="offLabel">'+types+'</select><label>誰の支払いか</label><select id="offPayer">'+payers+'</select><label>支払い方法</label><select id="offMethod">'+methods+'</select><label>繰り返し</label><select id="offCycle" onchange="officeCycleView()"><option value="weekly" '+(it.cycle==='weekly'?'selected':'')+'>毎週（曜日を選択）</option><option value="monthly" '+(it.cycle==='monthly'?'selected':'')+'>毎月（支払日を指定）</option><option value="semiannual" '+(it.cycle==='semiannual'?'selected':'')+'>半年ごと（開始月・支払日を指定）</option><option value="annual" '+(it.cycle==='annual'?'selected':'')+'>年1回（支払月・支払日を指定）</option></select><div id="offWeekly"><label>曜日（複数選択可）</label><div class="off-days">'+days+'</div></div><div id="offCycleMonth"><label id="offCycleMonthLabel">支払月</label><select id="offCycleMonthValue">'+months.join('')+'</select></div><div id="offMonthly"><label id="offMonthDayLabel">支払日</label><input type="number" id="offMonthDay" min="1" max="31" value="'+Number(it.monthDay||1)+'"></div><label>時間</label><input type="time" id="offTime" value="'+h(it.time||'')+'"><label>金額（任意）</label><input type="number" id="offAmount" min="0" value="'+h(it.amount||'')+'"><label>備考</label><textarea id="offNote">'+h(it.note||'')+'</textarea><button onclick="officeSavePayment(\''+(id||'')+'\')">保存</button>'+(id?'<button class="danger" onclick="officeDeletePayment(\''+id+'\')">削除</button>':'')+'</div></div>');
+  officeCycleView();
+}
+function officeCycleView(){
+  var cycle=g('offCycle').value,weekly=cycle==='weekly';
+  g('offWeekly').style.display=weekly?'block':'none';
+  g('offMonthly').style.display=weekly?'none':'block';
+  g('offCycleMonth').style.display=(cycle==='semiannual'||cycle==='annual')?'block':'none';
+  if(cycle==='semiannual')g('offCycleMonthLabel').textContent='開始月（6か月後にも表示）';
+  else if(cycle==='annual')g('offCycleMonthLabel').textContent='支払月';
+}
+function officeSavePayment(id){
+  var cycle=g('offCycle').value,wds=Array.from(document.querySelectorAll('input[name="offWd"]:checked')).map(function(x){return Number(x.value)});
+  if(cycle==='weekly'&&!wds.length)return alert('曜日を1つ以上選択してください');
+  var cycleMonth=g('offCycleMonthValue')?Number(g('offCycleMonthValue').value)||1:1;
+  var it={id:id||('pay_'+Date.now()),label:g('offLabel').value,payer:g('offPayer').value,method:g('offMethod').value,cycle:cycle,weekdays:wds,monthDay:Math.max(1,Math.min(31,Number(g('offMonthDay').value)||1)),cycleMonth:Math.max(1,Math.min(12,cycleMonth)),time:g('offTime').value,amount:Number(g('offAmount').value)||0,note:g('offNote').value.trim()};
+  if(id){var n=APP.office.paymentItems.findIndex(function(x){return x.id===id});if(n>=0)APP.office.paymentItems[n]=it}else APP.office.paymentItems.push(it);
+  officeCloseModal();officePersist({paymentItemUpsert:it});
+}
+</script>
+<style>
+#officeDocumentChecklist{margin-bottom:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}#officeDocumentChecklist h2,#officeDocumentChecklist .muted,#officeDocumentChecklist .doc-progress{grid-column:1/-1}@media(max-width:700px){#officeDocumentChecklist{grid-template-columns:1fr}}
+#officeDocumentChecklist .doc-check-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #dbe5ee;border-radius:8px;margin:0;background:#fff;min-height:38px}
+#officeDocumentChecklist .doc-check-row.done{background:#ecfdf5;border-color:#86efac}
+#officeDocumentChecklist .doc-progress{font-weight:700;color:#0f3d5e;margin:8px 0}
+</style>
+<script>
+function officeDocYm_v40(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
+function officeDocChecklistHtml_v40(){
+  APP.office.documentChecklist=APP.office.documentChecklist||{};
+  var now=new Date(),ym=officeDocYm_v40(now),prev=new Date(now.getFullYear(),now.getMonth()-1,1),prevYm=officeDocYm_v40(prev);
+  var prevLabel=prev.getFullYear()+'年'+(prev.getMonth()+1)+'月';
+  var items=[
+    ['user_invoice','利用者請求書'],
+    ['user_receipt','利用者領収書'],
+    ['legal_notice','法定代理受領通知書'],
+    ['professional_invoice','社労士・司法書士宛請求書'],
+    ['fire_documents','消防関係書類'],
+    
+    ['daily_exported_'+prevYm,prevLabel+'分の日報を出力']
+  ];
+  var done=items.filter(function(it){return !!APP.office.documentChecklist[ym+'|'+it[0]]}).length;
+  var rows=items.map(function(it){var key=ym+'|'+it[0],ok=!!APP.office.documentChecklist[key];return '<label class="doc-check-row '+(ok?'done':'')+'"><input type="checkbox" '+(ok?'checked':'')+' onchange="officeToggleDocumentCheck_v40(\''+key+'\',this.checked)"><span>'+(ok?'✅ ':'')+h(it[1])+'</span></label>'}).join('');
+  return '<div class="card" id="officeDocumentChecklist"><h2>今月の帳票作成チェックシート</h2><div class="muted">'+now.getFullYear()+'年'+(now.getMonth()+1)+'月分　※チェックは月ごとに保存されます</div><div class="doc-progress">'+done+' / '+items.length+' 完了</div>'+rows+'</div>';
+}
+function officeMountDocumentChecklist_v40(){
+  var docs=document.getElementById('officeDocumentsPage');if(!docs)return;
+  var old=document.getElementById('officeDocumentChecklist');if(old)old.remove();
+  docs.insertAdjacentHTML('afterbegin',officeDocChecklistHtml_v40());
+}
+function officeToggleDocumentCheck_v40(key,checked){
+  APP.office.documentChecklist=APP.office.documentChecklist||{};
+  if(checked)APP.office.documentChecklist[key]=true;else delete APP.office.documentChecklist[key];
+  officeMountDocumentChecklist_v40();
+  google.script.run.withSuccessHandler(function(r){if(r&&r.office)APP.office=r.office;officeMountDocumentChecklist_v40()}).withFailureHandler(err).saveDocumentChecklist(officeKV_(key,checked));
+}
+var officeShowDocumentsBase_v40=officeShowDocuments;
+officeShowDocuments=function(){officeShowDocumentsBase_v40();officeMountDocumentChecklist_v40()};
+var officeMountBase_v40=officeMount;
+officeMount=function(){officeMountBase_v40();setTimeout(officeMountDocumentChecklist_v40,0)};
+setTimeout(function(){if(typeof APP!=='undefined'&&APP.office)officeMountDocumentChecklist_v40()},1400);
+</script>
+
+<style>
+.off-month-switch{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.off-month-switch strong{font-size:18px;min-width:110px;text-align:center}
+</style>
+<script>
+var OFFICE_MONTH_OFFSET_v59=0;
+function officeTargetMonth_v59(){
+  var n=new Date();
+  return new Date(n.getFullYear(),n.getMonth()+OFFICE_MONTH_OFFSET_v59,1);
+}
+function officeChangeMonth_v59(delta){OFFICE_MONTH_OFFSET_v59+=Number(delta)||0;officeMount()}
+function officeMonthNow_v59(){OFFICE_MONTH_OFFSET_v59=0;officeMount()}
+function officeMonthEvents(){
+  var target=officeTargetMonth_v59(),ym=target.getFullYear()+'-'+String(target.getMonth()+1).padStart(2,'0'),last=new Date(target.getFullYear(),target.getMonth()+1,0).getDate(),out=[];
+  APP.office.paymentItems.forEach(function(item){
+    for(var i=1;i<=last;i++){
+      var date=ym+'-'+String(i).padStart(2,'0');
+      if(officeOccurs(item,date))out.push({item:item,date:date});
+    }
+  });
+  return out.sort(function(a,b){return a.date.localeCompare(b.date)});
+}
+function officeMonthStatusHtml(){
+  var target=officeTargetMonth_v59(),label=target.getFullYear()+'年'+(target.getMonth()+1)+'月';
+  var ev=officeMonthEvents(),paid=ev.filter(function(x){return officePaid(x.item,x.date)}).length,unpaid=ev.length-paid;
+  var rows=ev.map(function(x){
+    var it=x.item,p=officePaid(it,x.date);
+    return '<label class="off-pay-row"><input type="checkbox" '+(p?'checked':'')+' onchange="officeTogglePaid(\''+it.id+'\',\''+x.date+'\',this.checked)"><span><b>'+h(x.date.slice(5).replace('-','/'))+' '+h(it.label)+'</b><br>'+h(officePayer(it))+' / '+h(it.method||'未設定')+(it.amount?' / '+h(officeMoney(it.amount)):'')+(p?' <b style="color:#15803d">✅支払済み</b>':' <b style="color:#b45309">未払い</b>')+'</span></label>';
+  }).join('');
+  return '<div class="off-card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><h2>支払い状況</h2><button onclick="officePaymentManager()">支払い項目を設定</button></div><div class="off-month-switch"><button onclick="officeChangeMonth_v59(-1)">← 前月</button><strong>'+label+'</strong><button onclick="officeChangeMonth_v59(1)">次月 →</button>'+(OFFICE_MONTH_OFFSET_v59!==0?'<button onclick="officeMonthNow_v59()">今月へ戻る</button>':'')+'</div><div class="off-stats"><div class="off-stat"><b>'+ev.length+'</b>予定</div><div class="off-stat ok"><b>'+paid+'</b>支払済み</div><div class="off-stat warn"><b>'+unpaid+'</b>未払い</div></div><div class="off-pay-list" style="margin-top:12px">'+(rows||'<div class="notice">この月の支払い予定はありません。</div>')+'</div></div>';
+}
+</script>
+
+<style>#officeDocumentChecklist .off-month-switch{grid-column:1/-1}</style>
+<script>
+var OFFICE_DOC_MONTH_OFFSET_v60=0;
+function officeDocTargetMonth_v60(){
+  var n=new Date();
+  return new Date(n.getFullYear(),n.getMonth()+OFFICE_DOC_MONTH_OFFSET_v60,1);
+}
+function officeChangeDocMonth_v60(delta){OFFICE_DOC_MONTH_OFFSET_v60+=Number(delta)||0;officeMountDocumentChecklist_v40()}
+function officeDocMonthNow_v60(){OFFICE_DOC_MONTH_OFFSET_v60=0;officeMountDocumentChecklist_v40()}
+function officeDocChecklistHtml_v40(){
+  APP.office.documentChecklist=APP.office.documentChecklist||{};
+  var target=officeDocTargetMonth_v60(),ym=officeDocYm_v40(target),prev=new Date(target.getFullYear(),target.getMonth()-1,1),prevYm=officeDocYm_v40(prev);
+  var label=target.getFullYear()+'年'+(target.getMonth()+1)+'月',prevLabel=prev.getFullYear()+'年'+(prev.getMonth()+1)+'月';
+  var items=[
+    ['user_invoice','利用者請求書'],
+    ['user_receipt','利用者領収書'],
+    ['legal_notice','法定代理受領通知書'],
+    ['professional_invoice','社労士・司法書士宛請求書'],
+    ['fire_documents','消防関係書類'],
+    ['daily_exported_'+prevYm,prevLabel+'分の日報を出力']
+  ];
+  var done=items.filter(function(it){return !!APP.office.documentChecklist[ym+'|'+it[0]]}).length;
+  var rows=items.map(function(it){var key=ym+'|'+it[0],ok=!!APP.office.documentChecklist[key];return '<label class="doc-check-row '+(ok?'done':'')+'"><input type="checkbox" '+(ok?'checked':'')+' onchange="officeToggleDocumentCheck_v40(\''+key+'\',this.checked)"><span>'+(ok?'✅ ':'')+h(it[1])+'</span></label>'}).join('');
+  var nav='<div class="off-month-switch"><button onclick="officeChangeDocMonth_v60(-1)">← 前月</button><strong>'+label+'</strong><button onclick="officeChangeDocMonth_v60(1)">次月 →</button>'+(OFFICE_DOC_MONTH_OFFSET_v60!==0?'<button onclick="officeDocMonthNow_v60()">今月へ戻る</button>':'')+'</div>';
+  return '<div class="card" id="officeDocumentChecklist"><h2>帳票作成チェックシート</h2>'+nav+'<div class="muted">'+label+'分　※チェックは月ごとに保存されます</div><div class="doc-progress">'+done+' / '+items.length+' 完了</div>'+rows+'</div>';
+}
+</script>
+
+<script>
+/* ===== 消防訓練 計画書・報告書の作成画面（v2） ===== */
+var FIRE_UI = {type:'', opt:null, ym:''};
+
+function fireEsc_(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function fireG_(id){return document.getElementById(id)}
+function fireToday_(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+function fireShift_(iso,days){var p=String(iso).split('-'),d=new Date(Number(p[0]),Number(p[1])-1,Number(p[2]));d.setDate(d.getDate()+days);return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+
+function fireBox_(){
+  var el=fireG_('fireModal');
+  if(el)return el;
+  el=document.createElement('div');el.id='fireModal';el.className='modal hide';
+  el.innerHTML='<div class="box"><h2 id="fireTitle"></h2>'
+   +'<label>建物<select id="fireFacility"></select></label>'
+   +'<div id="fireMembers" class="muted" style="margin:-4px 0 12px;line-height:1.6"></div>'
+   +'<label>訓練日<input id="fireDrillDate" type="date"></label>'
+   +'<label>提出日（書類の右上に入る日付）<input id="fireSubmitDate" type="date"></label>'
+   +'<label>開始時刻<input id="fireStart" type="time"></label>'
+   +'<label>終了時刻<input id="fireEnd" type="time"></label>'
+   +'<label>出火想定（階）<input id="fireFloor"></label>'
+   +'<label>出火想定（室）<input id="fireRoom"></label>'
+   +'<div style="margin:6px 0 10px"><div style="font-weight:700;margin-bottom:4px">訓練種別（○を付ける番号）</div>'
+   +'<label style="display:inline-flex;gap:4px;margin-right:12px"><input type="checkbox" class="fireKind" value="1" style="width:auto" checked>① 消火</label>'
+   +'<label style="display:inline-flex;gap:4px;margin-right:12px"><input type="checkbox" class="fireKind" value="2" style="width:auto" checked>② 通報</label>'
+   +'<label style="display:inline-flex;gap:4px;margin-right:12px"><input type="checkbox" class="fireKind" value="3" style="width:auto" checked>③ 避難（誘導）</label>'
+   +'<label style="display:inline-flex;gap:4px"><input type="checkbox" class="fireKind" value="4" style="width:auto">④ その他</label></div>'
+   +'<label>防火管理体制指導マニュアル訓練<select id="fireManual"><option value="無">② 該当無</option><option value="有">① 該当有</option></select></label>'
+   +'<label id="fireDispatchRow">職員派遣の要否<select id="fireDispatch"><option value="否">② 否</option><option value="要">① 要</option></select></label>'
+   +'<label>従業員の人数（利用者数はGH DAILY REPORTから自動）<input id="fireStaff" type="number" min="0" value="1"></label>'
+   +'<label>訓練の概要（1行に1つ。行頭の「・」は不要です）<textarea id="fireSummary" rows="7"></textarea></label>'
+   +'<div id="fireMsg" class="muted" style="margin:8px 0;line-height:1.6"></div>'
+   +'<button class="btn" onclick="window.GH_DL_ONLY_=true;window.GH_LAST_DL_ONLY_=false;fireMake()">Wordでダウンロード</button> <button class="btn" onclick="fireClose()">閉じる</button></div>';
+  document.body.appendChild(el);
+  return el;
+}
+function fireClose(){var el=fireG_('fireModal');if(el)el.classList.add('hide')}
+
+function fireOpen(type){
+  FIRE_UI.type=type;FIRE_UI.ym='';
+  var el=fireBox_();
+  fireG_('fireTitle').textContent=(type==='fireplan'?'消防訓練計画書':'消防訓練報告書')+'を作成';
+  fireG_('fireMsg').textContent='利用者情報を読み込んでいます…';
+  el.classList.remove('hide');
+  var today=fireToday_();
+  google.script.run
+    .withSuccessHandler(function(o){fireFill_(o,today)})
+    .withFailureHandler(function(e){fireG_('fireMsg').textContent=(e&&e.message)||e})
+    .getFireOptions(today.slice(0,7));
+}
+
+function fireFill_(o,today){
+  FIRE_UI.opt=o;FIRE_UI.ym=o.ym;
+  fireFacilityOptions_();
+  fireG_('fireFacility').onchange=fireSync_;
+  fireG_('fireStart').value=o.startTime;
+  fireG_('fireEnd').value=o.endTime;
+  fireG_('fireStaff').value=o.staffCount;
+  fireG_('fireSummary').value=(FIRE_UI.type==='fireplan'?o.planSummary:o.reportSummary);
+  fireG_('fireDrillDate').value=today;
+  fireG_('fireDispatchRow').style.display=(FIRE_UI.type==='fireplan')?'':'none';
+  fireG_('fireDrillDate').onchange=fireDrillChanged_;
+  fireSync_();
+  fireDrillChanged_();
+}
+
+function fireFacilityOptions_(){
+  var sel=fireG_('fireFacility'),keep=sel.value;
+  sel.innerHTML=FIRE_UI.opt.facilities.map(function(f){
+    return '<option value="'+fireEsc_(f.key)+'">'+fireEsc_(f.label)+'（利用者 '+f.count+'名）</option>';
+  }).join('');
+  if(keep)sel.value=keep;
+  if(!FIRE_UI.opt.facilities.length){
+    sel.innerHTML='<option value="">（建物が未登録です）</option>';
+    fireG_('fireMembers').innerHTML='GH DAILY REPORT の 設定 →「建物の登録」で建物と所在地を登録し、利用者の登録で建物と部屋番号を選んでください。';
+  }
+}
+
+function fireSync_(){
+  var o=FIRE_UI.opt;if(!o)return;
+  var key=fireG_('fireFacility').value,f=null;
+  o.facilities.forEach(function(x){if(x.key===key)f=x});
+  if(!f)return;
+  if(!fireG_('fireFloor').dataset.touched)fireG_('fireFloor').value=f.floor;
+  if(!fireG_('fireRoom').dataset.touched)fireG_('fireRoom').value=f.room;
+  fireG_('fireMembers').innerHTML='所在地：'+fireEsc_(f.address||'（GH DAILY REPORTの「建物の登録」で所在地を入力してください）')
+    +'<br>利用中 '+f.count+'名'+(f.names&&f.names.length?'（'+fireEsc_(f.names.join('、'))+'）':'')
+    +(f.rooms&&f.rooms.length?'<br>部屋番号：'+fireEsc_(f.rooms.join('、')):'');
+  fireG_('fireMsg').textContent='';
+}
+
+function fireDrillChanged_(){
+  var d=fireG_('fireDrillDate').value;if(!d)return;
+  fireG_('fireSubmitDate').value=(FIRE_UI.type==='fireplan')?(d.slice(0,8)+'01'):fireShift_(d,2);
+  var ym=d.slice(0,7);
+  if(ym===FIRE_UI.ym)return;
+  google.script.run.withSuccessHandler(function(o){
+    FIRE_UI.opt=o;FIRE_UI.ym=o.ym;fireFacilityOptions_();fireSync_();
+  }).withFailureHandler(function(){}).getFireOptions(ym);
+}
+
+function fireMake(){
+  var msg=fireG_('fireMsg');msg.textContent='作成しています…しばらくお待ちください。';
+  google.script.run.withSuccessHandler(function(rec){
+    msg.innerHTML='作成しました（保存先：'+fireEsc_(rec.folderName||'')+'／この端末にもダウンロードしました）。<a href="'+fireEsc_(rec.url)+'" target="_blank">ファイルを開く</a>';
+  }).withFailureHandler(function(e){
+    msg.textContent='作成できませんでした：'+((e&&e.message)||e);
+  }).createFireDrillDoc({
+    type:FIRE_UI.type,
+    facilityKey:fireG_('fireFacility').value,
+    drillDate:fireG_('fireDrillDate').value,
+    submitDate:fireG_('fireSubmitDate').value,
+    startTime:fireG_('fireStart').value,
+    endTime:fireG_('fireEnd').value,
+    floor:fireG_('fireFloor').value,
+    room:fireG_('fireRoom').value,
+    staffCount:Number(fireG_('fireStaff').value||1),
+    summary:fireG_('fireSummary').value,
+    kinds:Array.prototype.slice.call(document.querySelectorAll('.fireKind')).filter(function(c){return c.checked}).map(function(c){return Number(c.value)}),
+    manual:fireG_('fireManual').value,
+    dispatch:fireG_('fireDispatch').value
+  });
+}
+
+var openMFireV2_=openM;
+openM=function(t){
+  if(t==='fireplan'||t==='firereport'){fireOpen(t);return}
+  openMFireV2_(t);
+};
+</script>
+
+<style>
+#officeMealPage{padding:0}
+.meal-wrap{overflow:auto;max-height:68vh;border:1px solid #dbe5ee;border-radius:8px}
+.meal-tbl{border-collapse:separate;border-spacing:0;font-size:13px;white-space:nowrap}
+.meal-tbl th,.meal-tbl td{border-bottom:1px solid #e5edf5;border-right:1px solid #e5edf5;padding:2px 4px;text-align:center}
+.meal-tbl thead th{position:sticky;top:0;background:#173b67;color:#fff;z-index:2}
+.meal-tbl thead tr:nth-child(2) th{top:26px}
+.meal-tbl td.mday,.meal-tbl th.mday{position:sticky;left:0;background:#f8fafc;z-index:1;font-weight:700}
+.meal-tbl thead th.mday{background:#173b67;color:#fff;z-index:3}
+.meal-tbl tr.sat td.mday{color:#1d4ed8}
+.meal-tbl tr.sun td.mday{color:#b91c1c}
+.meal-b{width:44px;border:1px solid #cbd5e1;border-radius:6px;padding:3px 0;cursor:pointer;font-weight:700;background:#ecfdf5;color:#15803d}
+.meal-b.paid{background:#fef3c7;color:#b45309}
+.meal-b.no{background:#f1f5f9;color:#64748b}
+.meal-away{color:#b91c1c;font-size:11px;line-height:1}
+.meal-tbl tbody tr:nth-child(odd),.meal-tbl tbody tr:nth-child(odd) td.mday{background:#fff}
+.meal-tbl tbody tr:nth-child(even),.meal-tbl tbody tr:nth-child(even) td.mday{background:#fff5e6}
+.meal-tbl tbody tr:hover,.meal-tbl tbody tr:hover td.mday{background:#e0f2fe}
+.meal-tbl td.mtot{white-space:nowrap;font-size:11px;line-height:1.35;color:#334155}
+.meal-tbl td.mtot span{display:block}
+.meal-tbl td.mtot b{display:block;font-size:13px;color:#0f3d5e}
+.meal-tbl th.mtot{background:#0f3d5e}
+/* 今日の行（開いたときにここまでスクロールします） */
+.meal-tbl tbody tr.is-today,.meal-tbl tbody tr.is-today td,.meal-tbl tbody tr.is-today td.mday{background:#fff3bf !important}
+.meal-tbl tbody tr.is-today td{box-shadow:inset 0 2px #f59e0b,inset 0 -2px #f59e0b}
+.meal-tbl tbody tr.is-today td.mday{color:#111;font-weight:900}
+</style>
+<script>
+/* ===== 食事提供予定（GH OFFICE で管理し、実績記録票と GH DAILY REPORT に反映します） ===== */
+var MEAL_UI={ym:'',residents:[],cur:{},away:{},loaded:false};
+function mealYm_(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
+function mealKey_(date,rid){return date+'_'+rid}
+function mealGet_(date,rid,w){var r=MEAL_UI.cur[mealKey_(date,rid)]||{};return r[w]||'yes'}
+function mealSet_(date,rid,w,v){var k=mealKey_(date,rid);MEAL_UI.cur[k]=MEAL_UI.cur[k]||{};MEAL_UI.cur[k][w]=v}
+function mealLabel_(v){return v==='no'?'無':(v==='paid'?'払':'有')}
+function mealCls_(v){return v==='no'?'meal-b no':(v==='paid'?'meal-b paid':'meal-b')}
+function mealDirty_(){var m=document.getElementById('mealMsg');if(m)m.innerHTML='<b style="color:#b45309">まだ保存していません。「この月を保存」を押してください。</b>'}
+function officeHideMeal(){var p=document.getElementById('officeMealPage');if(p)p.classList.add('hide')}
+function officeShowMeal(){
+  ['home','residents','history','settings','officeDocumentsPage'].forEach(function(id){var x=document.getElementById(id);if(x)x.classList.add('hide')});
+  var p=document.getElementById('officeMealPage');if(p)p.classList.remove('hide');
+  var t=document.getElementById('title');if(t)t.textContent='食事提供予定';
+  if(!MEAL_UI.loaded)mealLoad(mealYm_(new Date()));else{mealRender();mealScrollToday_();}
+}
+function mealLoad(ym){
+  var p=document.getElementById('officeMealPage');if(!p)return;
+  p.innerHTML='<div class="card"><h2>食事提供予定</h2><div class="muted">読み込んでいます…</div></div>';
+  google.script.run.withSuccessHandler(function(o){
+    MEAL_UI.ym=o.ym;MEAL_UI.residents=o.residents||[];MEAL_UI.away=o.away||{};MEAL_UI.loaded=true;MEAL_UI.noMeal=o.noMeal||[];MEAL_UI.cur={};
+    var plan=o.plan||{};
+    Object.keys(plan).forEach(function(k){if(String(k).indexOf(o.ym)===0)MEAL_UI.cur[k]={b:(plan[k].b||'yes'),d:(plan[k].d||'yes')}});
+    mealRender();
+    mealScrollToday_();
+  }).withFailureHandler(function(e){
+    p.innerHTML='<div class="card"><h2>食事提供予定</h2><div class="notice">読み込めませんでした：'+h((e&&e.message)||e)+'</div></div>';
+  }).mealPlanLoad(ym);
+}
+function mealShiftMonth(delta){
+  var y=Number(MEAL_UI.ym.slice(0,4)),m=Number(MEAL_UI.ym.slice(5,7));
+  mealLoad(mealYm_(new Date(y,m-1+Number(delta),1)));
+}
+function mealRender(){
+  var p=document.getElementById('officeMealPage');if(!p)return;
+  var ym=MEAL_UI.ym,y=Number(ym.slice(0,4)),mo=Number(ym.slice(5,7));
+  var last=new Date(y,mo,0).getDate(),wk=['日','月','火','水','木','金','土'],rs=MEAL_UI.residents;
+  var head='<tr><th class="mday" rowspan="2">日</th><th rowspan="2">曜</th>';
+  rs.forEach(function(r){head+='<th colspan="2">'+h(r.name)+'</th>'});
+  head+='<th class="mtot" rowspan="2">提供数</th>';
+  head+='</tr><tr>';
+  rs.forEach(function(){head+='<th>朝</th><th>夕</th>'});
+  head+='</tr>';
+  var body='';
+  var tdy=mealTodayIso_();
+  for(var d=1;d<=last;d++){
+    var date=ym+'-'+String(d).padStart(2,'0'),w=new Date(y,mo-1,d).getDay();
+    body+='<tr'+(date===tdy?' id="mealToday"':'')+' class="'+(w===0?'sun':(w===6?'sat':''))+(date===tdy?' is-today':'')+'"><td class="mday">'+d+'</td><td>'+wk[w]+'</td>';
+    rs.forEach(function(r){
+      var aw=MEAL_UI.away[mealKey_(date,r.id)]?'<div class="meal-away">泊</div>':'';
+      ['b','d'].forEach(function(wh){
+        var v=mealGet_(date,r.id,wh);
+        body+='<td><button type="button" class="'+mealCls_(v)+'" onclick="mealCycle(this,\''+date+'\',\''+r.id+'\',\''+wh+'\')">'+mealLabel_(v)+'</button>'+(wh==='b'?aw:'')+'</td>';
+      });
+    });
+    body+='<td class="mtot">'+mealTotalHtml_(date)+'</td>';
+    body+='</tr>';
+  }
+  p.innerHTML='<div class="card"><h2>食事提供予定</h2>'
+   +'<div class="off-month-switch"><button onclick="mealShiftMonth(-1)">← 前月</button><strong>'+y+'年'+mo+'月</strong><button onclick="mealShiftMonth(1)">次月 →</button></div>'
+   +'<div class="muted" style="line-height:1.8">ボタンを押すたびに <b>有</b> → <b>払</b> → <b>無</b> と変わります。<br>'
+   +'<b>有</b>＝食事を出す　<b>払</b>＝出さないが食費はいただく　<b>無</b>＝出さない<br>'
+   +'<b>有</b>と<b>払</b>はサービス提供実績記録票の朝・夕に「1」が入り、<b>無</b>だけ空欄になります。<br>'
+   +'「泊」は GH DAILY REPORT で外泊と記録されている日です。何も触っていない日は「有」として扱います。</div>'
+   +'<div class="muted" style="margin-top:6px">食事提供なしの方（GH DAILY REPORT の利用者編集で設定）：'+((MEAL_UI.noMeal&&MEAL_UI.noMeal.length)?('<b>'+MEAL_UI.noMeal.map(h).join('、')+'</b>'):'いません')+'</div>'
+   +'<div style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap"><button onclick="mealBulkAway()">外泊の日を朝夕とも「無」にする</button><button onclick="mealBulkAll()">すべて「有」に戻す</button><button onclick="mealSave()" style="font-weight:bold">この月を保存</button><button onclick="mealPdf()">PDFで保存</button></div>'
+   +'<div id="mealMonthTot" style="margin:4px 0 8px;padding:8px 12px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;display:inline-block">'+mealMonthTotalHtml_()+'</div>'
+   +'<div id="mealMsg" class="muted" style="min-height:20px"></div>'
+   +'<div class="meal-wrap"><table class="meal-tbl"><thead>'+head+'</thead><tbody>'+body+'</tbody></table></div></div>';
+}
+function mealTodayIso_(){var n=new Date();return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0')}
+/** 今日の行が表の見出しのすぐ下に来るよう、表の中をスクロールします（今日がこの月にないときは何もしません）。 */
+function mealScrollToday_(){
+  var wrap=document.querySelector('#officeMealPage .meal-wrap'),tr=document.getElementById('mealToday');
+  if(!wrap||!tr)return;
+  var head=wrap.querySelector('thead');
+  wrap.scrollTop=Math.max(0,tr.offsetTop-(head?head.offsetHeight:0)-4);
+}
+function mealTotalHtml_(date){
+  var nb=0,nd=0;
+  MEAL_UI.residents.forEach(function(r){
+    if(mealGet_(date,r.id,'b')==='yes')nb++;
+    if(mealGet_(date,r.id,'d')==='yes')nd++;
+  });
+  return '<span>朝 '+nb+'</span><span>夕 '+nd+'</span><b>計 '+(nb+nd)+'</b>';
+}
+/* この月の朝・夕の総数（「有」と「払」はどちらも数えます。「無」だけ数えません） */
+function mealMonthTotalHtml_(){
+  var ym=MEAL_UI.ym,y=Number(ym.slice(0,4)),mo=Number(ym.slice(5,7)),last=new Date(y,mo,0).getDate(),nb=0,nd=0;
+  for(var d=1;d<=last;d++){
+    var date=ym+'-'+String(d).padStart(2,'0');
+    MEAL_UI.residents.forEach(function(r){
+      if(mealGet_(date,r.id,'b')!=='no')nb++;
+      if(mealGet_(date,r.id,'d')!=='no')nd++;
+    });
+  }
+  return '<b>'+mo+'月の総数</b>（有・払の合計）　朝 <b style="font-size:18px">'+nb+'</b> 食　夕 <b style="font-size:18px">'+nd+'</b> 食　計 <b style="font-size:18px">'+(nb+nd)+'</b> 食';
+}
+/* 食事提供数をPDFで保存します。業者さんの「納品・食数管理表」と同じ並び（月〜日のカレンダー）です。
+   「有」と「払」を数え、「無」は数えません。単価は設定画面の「業者への支払い単価」で変えられます。 */
+function mealOfficeSt_(){var o=(typeof APP!=='undefined'&&APP&&APP.office)||(typeof A!=='undefined'&&A&&A.office)||{};return o.settings||{}}
+function mealVendorPrice_(){var v=mealOfficeSt_().mealVendor||{},n=function(x,d){return (x===''||x==null||isNaN(Number(x)))?d:Number(x)};return {b:n(v.breakfast,200),d:n(v.dinner,450)}}
+function mealPdfHtml_(){
+  var ym=MEAL_UI.ym,y=Number(ym.slice(0,4)),mo=Number(ym.slice(5,7)),last=new Date(y,mo,0).getDate(),tb=0,td=0,cnt={};
+  for(var d=1;d<=last;d++){
+    var date=ym+'-'+String(d).padStart(2,'0'),nb=0,nd=0;
+    MEAL_UI.residents.forEach(function(r){if(mealGet_(date,r.id,'b')!=='no')nb++;if(mealGet_(date,r.id,'d')!=='no')nd++;});
+    cnt[d]={b:nb,d:nd};tb+=nb;td+=nd;
+  }
+  var heads=[['月曜日','#fdf3d0'],['火曜日','#fde2cf'],['水曜日','#dbeafe'],['木曜日','#dcf0f7'],['金曜日','#fdf3d0'],['土曜日','#e6f4dc'],['日曜日','#fde0e0']];
+  var first=(new Date(y,mo-1,1).getDay()+6)%7,cells=[],i;
+  for(i=0;i<first;i++)cells.push(0);
+  for(i=1;i<=last;i++)cells.push(i);
+  while(cells.length<42)cells.push(0);
+  var body='';
+  for(var w=0;w<6;w++){
+    body+='<tr><th class="wk">'+(w+1)+'週目</th>';
+    for(var c=0;c<7;c++){
+      var n=cells[w*7+c],k=n?cnt[n]:null;
+      body+='<td class="day"><div class="dn">[ <span class="v">'+(n||'&nbsp;&nbsp;')+'</span> ]日</div>'
+        +'<div class="ml">朝食：<span class="v u">'+(k?k.b:'&nbsp;')+'</span>食</div>'
+        +'<div class="ml">夕食：<span class="v u">'+(k?k.d:'&nbsp;')+'</span>食</div></td>';
+    }
+    body+='</tr>';
+  }
+  var MEAL_PRICE_=mealVendorPrice_(),office=String(mealOfficeSt_().officeName||'こもれび'),pb=tb*MEAL_PRICE_.b,pd=td*MEAL_PRICE_.d,yen=function(v){return Number(v).toLocaleString('ja-JP')};
+  return '<html><head><meta charset="utf-8"><style>@page{size:A4;margin:14mm 16mm}body{font-family:sans-serif;color:#222;font-size:10pt}'
+   +'h1{text-align:center;font-size:22pt;margin:0 0 8px;letter-spacing:2px}.sub{text-align:center;font-size:12pt;margin-bottom:12px}.sub .v{display:inline-block;border-bottom:1px solid #333;min-width:40px;text-align:center;padding:0 6px}'
+   +'table.cal{border-collapse:collapse;width:100%;table-layout:fixed}table.cal th,table.cal td{border:1px solid #777}table.cal thead th{padding:7px 0;font-size:10.5pt}'
+   +'th.wk{background:#e5e7eb;width:11%;font-size:11pt}td.day{height:88px;vertical-align:top;padding:6px 4px;font-size:9pt}.dn{font-size:11pt;margin-bottom:8px}.ml{margin:5px 0}'
+   +'.v{font-size:12pt;font-weight:bold}.u{display:inline-block;min-width:22px;border-bottom:1px solid #333;text-align:center}'
+   +'.sum{margin-top:14px;font-size:13pt;font-weight:bold}.sum .v{font-size:14pt;display:inline-block;border-bottom:1px solid #333;min-width:160px;padding:0 6px}'
+   +'.note{border:1px solid #777;margin-top:8px;padding:8px 10px;min-height:70px;font-size:11pt;line-height:1.9}.note b{margin-right:10px}</style></head><body>'
+   +'<h1>食数確認表</h1>'
+   +'<div class="sub"><span class="v">'+(y-2018)+'</span>年<span class="v">'+mo+'</span>月　　施設名：<span class="v" style="min-width:180px">'+h(office)+'</span></div>'
+   +'<table class="cal"><thead><tr><th style="width:11%;border:none;background:#fff"></th>'+heads.map(function(x){return '<th style="background:'+x[1]+'">'+x[0]+'</th>'}).join('')+'</tr></thead><tbody>'+body+'</tbody></table>'
+   +'<div class="sum">合計金額：¥ <span class="v">'+yen(pb+pd)+'</span></div>'
+   +'<div class="note"><b>備考</b>朝食 '+tb+'食 × '+MEAL_PRICE_.b+' ＝ '+yen(pb)+'<br><span style="margin-left:42px">夕食 '+td+'食 × '+MEAL_PRICE_.d+' ＝ '+yen(pd)+'</span><br><span style="margin-left:42px">合計 '+(tb+td)+'食</span></div>'
+   +'</body></html>';
+}
+function mealPdf(){
+  var msg=document.getElementById('mealMsg');if(msg)msg.textContent='PDFを作っています…';
+  google.script.run.withSuccessHandler(function(r){
+    var bin=atob(r.data),u8=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+    var url=URL.createObjectURL(new Blob([u8],{type:'application/pdf'})),a=document.createElement('a');
+    a.href=url;a.download=r.name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},60000);
+    if(msg)msg.textContent='PDFを保存しました（'+r.name+'）';
+  }).withFailureHandler(function(e){if(msg)msg.textContent='PDFを作れませんでした：'+((e&&e.message)||e)}).mealPlanPdf(MEAL_UI.ym,mealPdfHtml_());
+}
+function mealCycle(btn,date,rid,w){
+  var v=mealGet_(date,rid,w),nx=(v==='yes'?'paid':(v==='paid'?'no':'yes'));
+  mealSet_(date,rid,w,nx);btn.className=mealCls_(nx);btn.textContent=mealLabel_(nx);mealDirty_();
+  var tr=btn.closest('tr'),cell=tr&&tr.querySelector('.mtot');
+  if(cell)cell.innerHTML=mealTotalHtml_(date);
+  var mt=document.getElementById('mealMonthTot');if(mt)mt.innerHTML=mealMonthTotalHtml_();
+}
+function mealBulkAway(){
+  var ym=MEAL_UI.ym;
+  Object.keys(MEAL_UI.away).forEach(function(k){if(String(k).indexOf(ym)!==0)return;MEAL_UI.cur[k]={b:'no',d:'no'}});
+  mealRender();mealDirty_();
+}
+function mealBulkAll(){MEAL_UI.cur={};mealRender();mealDirty_()}
+function mealSave(){
+  var ym=MEAL_UI.ym,y=Number(ym.slice(0,4)),mo=Number(ym.slice(5,7)),last=new Date(y,mo,0).getDate(),patch={};
+  for(var d=1;d<=last;d++){
+    var date=ym+'-'+String(d).padStart(2,'0');
+    MEAL_UI.residents.forEach(function(r){patch[mealKey_(date,r.id)]={b:mealGet_(date,r.id,'b'),d:mealGet_(date,r.id,'d')}});
+  }
+  var m=document.getElementById('mealMsg');if(m)m.textContent='保存しています…';
+  google.script.run.withSuccessHandler(function(){if(m)m.innerHTML='<b style="color:#15803d">保存しました。</b>'})
+   .withFailureHandler(function(e){if(m)m.textContent='保存できませんでした：'+((e&&e.message)||e)})
+   .mealPlanSave(patch);
+}
+function officeMealSetup(){
+  var title=document.getElementById('title');if(!title)return;
+  var main=title.closest('main')||title.parentElement;if(!main)return;
+  if(!document.getElementById('officeMealPage')){
+    var s=document.createElement('section');s.id='officeMealPage';s.className='hide';main.appendChild(s);
+  }
+  var nav=Array.from(document.querySelectorAll('nav')).find(function(n){return Array.from(n.querySelectorAll('button')).some(function(b){return b.textContent.trim()==='ホーム'})});
+  if(nav&&!document.getElementById('officeMealNav')){
+    Array.from(nav.querySelectorAll('button')).forEach(function(b){b.addEventListener('click',officeHideMeal)});
+    var nb=document.createElement('button');nb.id='officeMealNav';nb.textContent='食事提供予定';nb.onclick=officeShowMeal;
+    var setting=Array.from(nav.querySelectorAll('button')).find(function(b){return b.textContent.trim()==='設定'});
+    nav.insertBefore(nb,setting||null);
+  }
+}
+var officeShowDocumentsBaseMeal_=officeShowDocuments;
+officeShowDocuments=function(){officeHideMeal();officeShowDocumentsBaseMeal_()};
+var officeMountBaseMeal_=officeMount;
+officeMount=function(){officeMountBaseMeal_();officeMealSetup()};
+setTimeout(officeMealSetup,1500);
+</script>
+
+
+<style>
+/* ===== スマホで見やすくするための調整 ===== */
+html{-webkit-text-size-adjust:100%}
+body{overflow-x:hidden}
+
+@media (max-width:760px){
+  .app{display:block}
+
+  /* 左メニューを画面の上に横並びで出します */
+  aside{width:100%!important;padding:10px 12px!important;box-sizing:border-box;position:sticky;top:0;z-index:60;box-shadow:0 2px 10px #0003}
+  aside h2{margin:0 0 8px!important;font-size:17px}
+  /* ボタンは折り返して全部出します（横スクロールだと「帳票」などが隠れるため） */
+  aside nav{display:flex;flex-wrap:wrap;gap:6px;overflow:visible}
+  aside nav button{display:inline-block!important;width:auto!important;flex:0 1 auto;white-space:nowrap;
+    margin:0!important;padding:9px 14px!important;background:#2b5689;border-radius:999px;font-size:14px}
+
+  main{padding:12px!important}
+  #title,main h1{font-size:20px}
+  h2{font-size:18px}
+  h3{font-size:16px}
+
+  .card,.doc,.off-card{padding:14px!important;border-radius:12px}
+  .cards{grid-template-columns:1fr!important;gap:10px}
+  #officeDocsGrid{grid-template-columns:1fr!important}
+
+  /* 指で押しやすい大きさに。iOSで勝手に拡大しないよう16pxにします */
+  input,select,textarea{font-size:16px!important;padding:11px!important}
+  button,.btn{font-size:15px;min-height:42px}
+  input[type="checkbox"]{width:22px!important;height:22px!important;min-height:0}
+
+  /* 幅の広い表は横スクロールにします（食事提供予定の表はそのまま） */
+  table:not(.meal-tbl){display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:nowrap}
+
+  /* 画面に出る小窓 */
+  .modal{align-items:flex-start}
+  .box{width:94vw!important;max-height:90vh!important;padding:16px!important;margin:12px auto}
+  .off-modal-box{width:94vw!important;max-height:90vh!important;padding:16px!important}
+
+  /* 請求書の明細：項目名を1行、下に 単価・数量・金額 */
+  .item[style]{grid-template-columns:repeat(3,1fr)!important;gap:6px!important;margin-bottom:10px;
+    padding-bottom:10px;border-bottom:1px solid #e5ebf2}
+  .item[style]>.il{grid-column:1/-1}
+  .item:not([style]){grid-template-columns:1fr 110px}
+  .item input{margin:0!important}
+
+  /* 支払い状況・受領状況の行 */
+  .off-pay-row{flex-wrap:wrap;align-items:flex-start}
+  .off-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .off-month-switch{justify-content:center}
+  .off-month-switch strong{min-width:0;flex:1 0 100%;order:-1;margin-bottom:4px}
+
+  /* 食事提供予定の表 */
+  .meal-wrap{max-height:62vh}
+  .meal-tbl{font-size:12px}
+  .meal-tbl th,.meal-tbl td{padding:2px 3px}
+  .meal-b{width:38px;padding:5px 0}
+}
+
+@media (max-width:420px){
+  .off-stats{grid-template-columns:1fr}
+  .item[style]{grid-template-columns:1fr 1fr!important}
+  .item[style]>.ia{grid-column:1/-1;font-weight:bold}
+}
+</style>
+
+
+<style>
+#saveFolderCard label{display:block;margin-top:10px;font-weight:600}
+#saveFolderCard .sf-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+#saveFolderCard .muted{color:#64748b;font-size:13px;line-height:1.7}
+.sf-row{border-top:1px solid #e5ebf2;padding:10px 0}
+.sf-row:first-of-type{border-top:0}
+.sf-name{font-weight:700}
+.sf-where{font-size:13px;color:#334155;line-height:1.8}
+.sf-ng{color:#b91c1c;font-weight:700}
+@media(max-width:760px){#saveFolderCard .sf-grid{grid-template-columns:1fr}}
+</style>
+<script>
+/* ===== 帳票の保存先の設定 ===== */
+var SF_TYPES = [
+  ['invoice', '利用者請求書'],
+  ['receipt', '領収書'],
+  ['legal', '法定代理受領通知書'],
+  ['manager', '金銭管理者宛請求書'],
+  ['service', 'サービス提供実績記録']
+];
+
+function sfVal(id) { var e = g(id); return e ? String(e.value || '').trim() : ''; }
+
+function sfCardHtml() {
+  var rows = SF_TYPES.map(function (t) {
+    return '<label>' + h(t[1]) + '<input id="sf_' + t[0] + '" placeholder="例：請求書"></label>';
+  }).join('');
+  return '<div class="card" id="saveFolderCard">'
+    + '<h2>帳票の保存先</h2>'
+    + '<div class="muted">利用者ごとのフォルダに保存します。下の「利用者フォルダの親」に、利用者のフォルダが並んでいるフォルダ'
+    + '（例：03_利用者関係【閲覧制限】）のURLを貼ってください。<br>'
+    + 'その中から<b>利用者の名前が入ったフォルダ</b>を探し、さらに下で決めた名前のフォルダに入れます。'
+    + '名前の一部で探すので「請求書」と書けば「03_請求書・利用者負担」が見つかります。<br>'
+    + '空欄にすると、その帳票は利用者のフォルダの直下に入ります。</div>'
+    + '<label>利用者フォルダの親（URLかID）<input id="sf_root" placeholder="https://drive.google.com/drive/folders/..."></label>'
+    + '<div class="sf-grid">' + rows + '</div>'
+    + '<label style="font-weight:600"><input type="checkbox" id="sf_make" style="width:auto;margin-right:6px">'
+    + 'フォルダが無いときは作る</label>'
+    + '<button class="btn" onclick="sfSave()">保存先を保存</button> '
+    + '<button class="btn gray" onclick="sfCheck()">保存先を確認</button>'
+    + '<div id="sf_msg" class="muted" style="min-height:20px;margin-top:8px"></div>'
+    + '<div id="sf_list"></div></div>';
+}
+
+function sfFill() {
+  var s = (A && A.office && A.office.settings) || {};
+  if (g('sf_root')) g('sf_root').value = s.residentRootFolderId || '';
+  var map = s.docFolderNames || {};
+  var def = { invoice: '請求書', receipt: '請求書', manager: '請求書', legal: '法定代理受領', service: '' };
+  SF_TYPES.forEach(function (t) {
+    var e = g('sf_' + t[0]);
+    if (!e) return;
+    e.value = Object.prototype.hasOwnProperty.call(map, t[0]) ? (map[t[0]] || '') : (def[t[0]] || '');
+  });
+  if (g('sf_make')) g('sf_make').checked = (s.makeMissingFolder !== false);
+}
+
+function sfSave() {
+  var map = {};
+  SF_TYPES.forEach(function (t) { map[t[0]] = sfVal('sf_' + t[0]); });
+  var v = {
+    residentRootFolderId: sfVal('sf_root'),
+    docFolderNames: map,
+    makeMissingFolder: !!(g('sf_make') && g('sf_make').checked)
+  };
+  g('sf_msg').textContent = '保存しています…';
+  google.script.run.withSuccessHandler(function () {
+    A.office = A.office || {};
+    A.office.settings = Object.assign({}, A.office.settings || {}, v);
+    g('sf_msg').innerHTML = '<b style="color:#15803d">保存しました。</b>';
+  }).withFailureHandler(function (e) {
+    g('sf_msg').textContent = '保存できませんでした：' + ((e && e.message) || e);
+  }).saveSettings(v);
+}
+
+function sfCheck() {
+  g('sf_msg').textContent = '確認しています…（少し時間がかかります）';
+  g('sf_list').innerHTML = '';
+  google.script.run.withSuccessHandler(function (list) {
+    g('sf_msg').textContent = '';
+    g('sf_list').innerHTML = '<h3 style="margin-top:14px">利用者ごとの保存先</h3>'
+      + (list || []).map(function (r) {
+        var ok = r.folder !== '（見つかりません）';
+        var where = r.rows.map(function (x) { return h(x.label) + '　→　' + h(x.folder); }).join('<br>');
+        return '<div class="sf-row"><div class="sf-name">' + h(r.name) + '</div>'
+          + '<div class="sf-where">利用者フォルダ：' + (ok ? h(r.folder) : '<span class="sf-ng">見つかりません</span>') + '<br>'
+          + where + '</div>'
+          + '<label style="font-weight:400;font-size:13px;margin-top:6px">この利用者だけ別の場所にする（URLかID。空欄なら自動）'
+          + '<input value="' + h(((A.office.residentOffice || {})[r.id] || {}).folderId || '') + '" '
+          + 'onchange="sfSaveResident(\'' + r.id + '\',this.value)" placeholder="自動で探します"></label></div>';
+      }).join('');
+  }).withFailureHandler(function (e) {
+    g('sf_msg').textContent = '確認できませんでした：' + ((e && e.message) || e);
+  }).checkSaveFolders();
+}
+
+function sfSaveResident(id, value) {
+  var v = String(value || '').trim();
+  A.office = A.office || {};
+  A.office.residentOffice = A.office.residentOffice || {};
+  A.office.residentOffice[id] = Object.assign({}, A.office.residentOffice[id] || {}, { folderId: v });
+  g('sf_msg').textContent = '保存しています…';
+  google.script.run.withSuccessHandler(function () {
+    g('sf_msg').innerHTML = '<b style="color:#15803d">保存しました。</b>';
+  }).withFailureHandler(function (e) {
+    g('sf_msg').textContent = '保存できませんでした：' + ((e && e.message) || e);
+  }).saveResident(id, { folderId: v });
+}
+
+function sfMount() {
+  var sec = document.getElementById('settings');
+  if (!sec) return;
+  if (!document.getElementById('saveFolderCard')) sec.insertAdjacentHTML('beforeend', sfCardHtml());
+  sfFill();
+}
+
+var renderBeforeFolder_ = render;
+render = function (d) {
+  var ret = renderBeforeFolder_.apply(this, arguments);
+  setTimeout(sfMount, 0);
+  return ret;
+};
+setTimeout(function () { if (typeof A !== 'undefined' && A && A.office) sfMount(); }, 1500);
+</script>
+
+
+<script>
+/* ===== 帳票ページの「帳票を作成」ボタンが空になることがあったので、必ず入れ直します =====
+   原因：データの読み込みが終わる前に帳票ページを組み立てていたため、
+   ボタンがまだ無い状態で確定していました。 */
+function officeFillDocsGrid_() {
+  var home = document.getElementById('home');
+  var docs = document.getElementById('officeDocumentsPage');
+  if (!home || !docs) return;
+  var buttons = Array.prototype.slice.call(home.querySelectorAll('button')).filter(function (b) {
+    return b.textContent.indexOf('PDF保存') >= 0;
+  });
+  if (!buttons.length) return;
+  var grid = document.getElementById('officeDocsGrid');
+  if (!grid) {
+    docs.insertAdjacentHTML('beforeend', '<div class="card"><h2>帳票を作成</h2><div class="grid" id="officeDocsGrid"></div></div>');
+    grid = document.getElementById('officeDocsGrid');
+  }
+  if (!grid) return;
+  grid.innerHTML = '';
+  buttons.forEach(function (b) { grid.appendChild(b); });
+  var heading = Array.prototype.slice.call(home.querySelectorAll('h2')).filter(function (x) {
+    return x.textContent.trim() === '帳票を作成';
+  })[0];
+  if (heading) heading.remove();
+}
+
+var renderBeforeDocsFix_ = render;
+render = function (d) {
+  var ret = renderBeforeDocsFix_.apply(this, arguments);
+  setTimeout(function () {
+    if (typeof officeReorganizeHome === 'function') { try { officeReorganizeHome(); } catch (e) {} }
+    officeFillDocsGrid_();
+  }, 0);
+  setTimeout(officeFillDocsGrid_, 400);
+  return ret;
+};
+
+var officeShowDocumentsBeforeFix_ = officeShowDocuments;
+officeShowDocuments = function () {
+  var ret = officeShowDocumentsBeforeFix_.apply(this, arguments);
+  officeFillDocsGrid_();
+  return ret;
+};
+
+setTimeout(officeFillDocsGrid_, 2500);
+setTimeout(officeFillDocsGrid_, 6000);
+setTimeout(officeFillDocsGrid_, 12000);
+
+/* ===== 法定代理受領通知書の入力項目 ===== */
+var LEGAL_FIELDS_ = [
+  ['総費用額', 0],
+  ['決定利用者負担額', 0],
+  ['利用者負担上限月額', 0],
+  ['特定障害者特別給付費（補足給付）', 10000],
+  ['サービス利用日数', 0]
+];
+function legalDays_() {
+  var p = String((g('ym') || {}).value || '').split('-');
+  var y = Number(p[0]), m = Number(p[1]);
+  return (y && m) ? new Date(y, m, 0).getDate() : 30;
+}
+function legalFill_() {
+  g('items').innerHTML = '';
+  var d = legalDays_();
+  LEGAL_FIELDS_.forEach(function (x) {
+    addItem(x[0], x[0].indexOf('利用日数') >= 0 ? d : x[1]);
+  });
+  legalSetExtra_();
+  sum();
+}
+/* 補足給付は GH AI で「家賃補助の対象」にチェックした人だけ 10,000円、それ以外は0円にします。 */
+function legalSetExtra_() {
+  if (T !== 'legal') return;
+  var rid = (g('resident') || {}).value;
+  var rs = (typeof A !== 'undefined' && A && A.residents) || [];
+  var r = rs.filter(function (x) { return String(x.id) === String(rid); })[0];
+  var amt = (r && r.rentSubsidy) ? 10000 : 0;
+  Array.prototype.forEach.call(document.querySelectorAll('.item'), function (row) {
+    var l = row.querySelector('.il'), a = row.querySelector('.ia');
+    if (l && a && String(l.value).indexOf('特定障害者特別給付費') >= 0) a.value = amt;
+  });
+  sum();
+}
+var openMLegalV1_ = openM;
+openM = function (t) {
+  openMLegalV1_(t);
+  if (t !== 'legal') return;
+  legalFill_();
+  var n = g('allNote');
+  if (n) n.textContent = '国保連の請求書（請求額集計欄）の数字を入れてください。受領金額＝（総費用額−決定利用者負担額）＋特定障害者特別給付費 で計算します。';
+  var ym = g('ym');
+  if (ym) ym.onchange = function () { legalFill_(); };
+  var rsel = g('resident');
+  if (rsel && !rsel._legalExtra) { rsel._legalExtra = true; rsel.addEventListener('change', legalSetExtra_); }
+};
+var sumLegalV1_ = sum;
+sum = function () {
+  if (T !== 'legal') return sumLegalV1_();
+  var pick = function (k) {
+    var n = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('.item'), function (row) {
+      var l = row.querySelector('.il'), a = row.querySelector('.ia');
+      if (l && a && String(l.value).indexOf(k) >= 0) n = Number(a.value || 0);
+    });
+    return n;
+  };
+  var el = g('total');
+  if (el) el.textContent = (pick('総費用額') - pick('決定利用者負担額') + pick('特定障害者特別給付費')).toLocaleString('ja-JP');
+};
+
+/* ===== 設定に「代表者名」を足します ===== */
+function legalMountCeo_() {
+  if (g('ceoName')) return;
+  var sec = g('settings');
+  var box = sec ? sec.querySelector('.card') : null;
+  var phone = g('phone');
+  if (!box || !phone) return;
+  var lab = document.createElement('label');
+  lab.innerHTML = '代表者名<input id="ceoName">';
+  var holder = phone.parentNode;
+  box.insertBefore(lab, holder.nextSibling);
+}
+/* ===== 設定に「サービス種類（法定代理受領）」を足します ===== */
+function legalMountService_() {
+  if (g('legalService')) return;
+  var anchor = g('ceoName') || g('phone');
+  if (!anchor) return;
+  var lab = document.createElement('label');
+  lab.innerHTML = 'サービス種類（法定代理受領の通知書に入ります）<input id="legalService" list="legalServiceList" placeholder="共同生活援助（33）">'
+    + '<datalist id="legalServiceList"><option value="共同生活援助（33）"><option value="日中サービス支援型共同生活援助（33）"><option value="外部サービス利用型共同生活援助（33）"></datalist>'
+    + '<span style="display:block;font-size:12px;color:#64748b">空欄のときは「共同生活援助（33）」になります。</span>';
+  var holder = anchor.parentNode;
+  holder.parentNode.insertBefore(lab, holder.nextSibling);
+}
+var legalSvcDone_ = false;
+var legalSvcTimer_ = setInterval(function () {
+  try {
+    legalMountService_();
+    var e = g('legalService');
+    var st = (typeof A !== 'undefined' && A && A.office && A.office.settings) || null;
+    if (e && st && !legalSvcDone_) { e.value = st.legalService || ''; legalSvcDone_ = true; clearInterval(legalSvcTimer_); }
+  } catch (err) {}
+}, 700);
+setTimeout(function () { try { clearInterval(legalSvcTimer_); } catch (e) {} }, 30000);
+var legalCeoDone_ = false;
+var legalCeoTimer_ = setInterval(function () {
+  try {
+    legalMountCeo_();
+    var e = g('ceoName');
+    if (!e) return;
+    var st = (typeof A !== 'undefined' && A && A.office && A.office.settings) || null;
+    if (st && !legalCeoDone_) { e.value = st.ceoName || ''; var eno = g('officeNo'); if (eno) eno.value = st.officeNo || ''; legalCeoDone_ = true; clearInterval(legalCeoTimer_); }
+  } catch (err) {}
+}, 700);
+setTimeout(function () { try { clearInterval(legalCeoTimer_); } catch (e) {} }, 30000);
+/* ===== 設定に「法人番号」 ===== */
+var corpNoDone_ = false;
+var corpNoTimer_ = setInterval(function () {
+  try {
+    var e = g('corporateNumber');
+    var st = (typeof A !== 'undefined' && A && A.office && A.office.settings) || null;
+    if (e && st && !corpNoDone_) { e.value = st.corporateNumber || ''; corpNoDone_ = true; clearInterval(corpNoTimer_); }
+  } catch (err) {}
+}, 700);
+setTimeout(function () { try { clearInterval(corpNoTimer_); } catch (e) {} }, 30000);
+saveSet = function () {
+  var v = {};
+  ['companyName', 'corporateNumber', 'officeName', 'officeNo', 'address', 'phone', 'outputFolderId', 'ceoName', 'legalService'].forEach(function (k) {
+    var e = g(k); if (e) v[k] = e.value;
+  });
+  // 法人番号は全角数字も半角にして、数字だけにします。
+  if (typeof v.corporateNumber === 'string') {
+    v.corporateNumber = v.corporateNumber.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/[^0-9]/g, '');
+    var ce = g('corporateNumber'); if (ce) ce.value = v.corporateNumber;
+    if (v.corporateNumber && v.corporateNumber.length !== 13 && !confirm('法人番号が' + v.corporateNumber.length + '桁です（ふつうは13桁）。このまま保存しますか？')) return;
+  }
+  g('load').classList.remove('hide');
+  google.script.run.withSuccessHandler(function () {
+    var f = g('seal').files[0];
+    if (!f) { g('load').classList.add('hide'); alert('設定を保存しました'); return; }
+    var r = new FileReader();
+    r.onload = function () {
+      google.script.run.withSuccessHandler(function () {
+        g('load').classList.add('hide'); alert('設定と電子印鑑を保存しました');
+      }).withFailureHandler(fail).saveSeal(r.result);
+    };
+    r.readAsDataURL(f);
+  }).withFailureHandler(fail).saveSettings(v);
+};
+
+/* ===== 受給者証番号を GH DAILY REPORT と同期して表示します ===== */
+function jukSync_() {
+  try {
+    var rows = document.querySelectorAll('#rr input[data-rid]');
+    if (!rows.length) return;
+    if (typeof A === 'undefined' || !A || !A.residents) return;
+    var map = {};
+    A.residents.forEach(function (r) { map[r.id] = String(r.recipientNumber || ''); });
+    Array.prototype.forEach.call(rows, function (el) {
+      var id = el.getAttribute('data-rid');
+      if (!el.value && map[id]) {
+        el.value = map[id];
+        el.style.background = '#eff6ff';
+        el.title = 'GH DAILY REPORT の受給者証番号です';
+      }
+    });
+    var box = document.getElementById('residents');
+    if (box && !document.getElementById('jukNote')) {
+      var p = document.createElement('div');
+      p.id = 'jukNote';
+      p.style.cssText = 'font-size:12px;color:#475569;margin-top:10px;line-height:1.7';
+      p.textContent = '受給者証番号は GH DAILY REPORT の 設定 →「受給者証番号」で登録した番号を表示しています（うすい青の欄）。帳票にもその番号が入ります。ここに直接書くと、この画面で入れた番号が優先されます。';
+      box.appendChild(p);
+    }
+  } catch (e) {}
+}
+setInterval(jukSync_, 1500);
+
+/* ===== 作成後も画面を閉じずに続けて作業できるようにします ===== */
+function mkMsgEl_() {
+  var box = document.querySelector('#modal .box');
+  if (!box) return null;
+  var el = document.getElementById('mkMsg');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'mkMsg';
+    el.style.cssText = 'margin:10px 0;padding:10px 12px;border-radius:8px;font-size:13px;line-height:1.8;display:none';
+    var btn = box.querySelector('button[onclick="makePdf()"]');
+    if (btn && btn.parentNode) btn.parentNode.insertBefore(el, btn);
+    else box.appendChild(el);
+  }
+  return el;
+}
+function mkShow_(html, ok) {
+  var el = mkMsgEl_();
+  if (!el) { alert(String(html).replace(/<[^>]+>/g, ' ')); return; }
+  el.style.display = 'block';
+  el.style.background = ok ? '#ecfdf5' : '#fef2f2';
+  el.style.color = ok ? '#065f46' : '#991b1b';
+  el.innerHTML = html;
+  try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+}
+function mkHide_() {
+  var el = document.getElementById('mkMsg');
+  if (el) el.style.display = 'none';
+}
+function mkEsc_(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+    return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c];
+  });
+}
+makePdf = function () {
+  var items = Array.prototype.map.call(document.querySelectorAll('.item'), function (r) {
+    var ip = r.querySelector('.ip'), iq = r.querySelector('.iq'), ia = r.querySelector('.ia');
+    return {
+      label: r.querySelector('.il').value,
+      unitPrice: ip ? Number(ip.value || 0) : Number(ia.value || 0),
+      quantity: iq ? Number(iq.value || 0) : 1,
+      amount: Number(ia.value || 0)
+    };
+  });
+  mkHide_();
+  g('load').classList.remove('hide');
+  if (T === 'invoice' && g('resident').value !== 'ALL') {
+    google.script.run.saveInvoiceDefaults(g('resident').value, items);
+  }
+  google.script.run.withSuccessHandler(function (res) {
+    g('load').classList.add('hide');
+    if (res && res.all) {
+      mkShow_('<b>' + res.count + '名ぶん作成しました。</b><br>' + mkEsc_((res.made || []).join('、'))
+        + ((res.skipped && res.skipped.length) ? '<br>項目が無いため作成しなかった方：' + mkEsc_(res.skipped.join('、')) : '')
+        + (res.printUrl ? '<br><a href="' + mkEsc_(res.printUrl) + '" target="_blank"><b>📄 全員分をまとめた印刷用PDFを開く</b></a>' : ''), true);
+    } else {
+      var name = mkEsc_((res && res.residentName) || '');
+      var ym = mkEsc_((res && res.ym) || '');
+      var line = '<b>ドライブに保存し、この端末にもダウンロードしました</b>　' + name + '　' + ym;
+      if (res && res.people && res.people.length) {
+        line = '<b>ドライブに保存し、この端末にもダウンロードしました</b>　' + mkEsc_(res.fileName || '');
+        line += '<table style="margin-top:8px;border-collapse:collapse;font-size:12px">'
+          + '<tr><th style="text-align:left;padding:2px 10px 2px 0">利用者</th>'
+          + '<th style="text-align:right;padding:2px 10px">記録日数</th>'
+          + '<th style="text-align:right;padding:2px 10px">外泊</th>'
+          + '<th style="text-align:right;padding:2px 10px">入院</th>'
+          + '<th style="text-align:left;padding:2px 0 2px 10px">受給者証番号</th></tr>'
+          + res.people.map(function (p) {
+              return '<tr><td style="padding:2px 10px 2px 0">' + mkEsc_(p.name) + '</td>'
+                + '<td style="text-align:right;padding:2px 10px">' + p.recordDays + '日</td>'
+                + '<td style="text-align:right;padding:2px 10px">' + p.away + '日</td>'
+                + '<td style="text-align:right;padding:2px 10px">' + (p.hosp ? p.hosp + '日' : '-') + '</td>'
+                + '<td style="padding:2px 0 2px 10px' + (p.recipientNumber === 'なし' ? ';color:#b91c1c;font-weight:700' : '') + '">' + mkEsc_(p.recipientNumber) + '</td></tr>';
+            }).join('') + '</table>';
+      }
+      if (res && res.fileName) line += '<br>ファイル：' + mkEsc_(res.fileName) + (res.sheet ? '（シート ' + mkEsc_(res.sheet) + (res.replaced ? '／作り直し' : '／追加') + '）' : '');
+      if (res && res.folderName) line += '<br>保存先：' + mkEsc_(res.folderName);
+      if (res && res.url) line += '<br><a href="' + mkEsc_(res.url) + '" target="_blank">ファイルを開く</a>';
+      line += '<br><span style="color:#475569">このまま利用者や月を変えて、続けて作成できます。</span>';
+      mkShow_(line, true);
+    }
+    if (typeof refreshAll === 'function') { try { refreshAll(); } catch (e) {} }
+  }).withFailureHandler(function (e) {
+    g('load').classList.add('hide');
+    mkShow_('<b>作れませんでした</b><br>' + mkEsc_((e && e.message) ? e.message : e), false);
+  }).createPdf({ type: T, residentId: g('resident').value, ym: g('ym').value, memo: g('memo').value, items: items });
+};
+var openMKeepV1_ = openM;
+openM = function (t) {
+  openMKeepV1_(t);
+  mkHide_();
+  var b = document.querySelector('#modal .box button[onclick="makePdf()"]');
+  // テスト用：帳票はドライブに保存せず、ダウンロードだけにします
+  if (b) b.style.display = 'none';
+  if (b && !document.getElementById('ghDlOnlyBtn')) {
+    var d = document.createElement('button');
+    d.id = 'ghDlOnlyBtn'; d.type = 'button'; d.className = b.className || 'btn';
+    d.textContent = '作成してダウンロード';
+    d.title = 'この端末にダウンロードします（ドライブには保存しません）';
+    d.onclick = function () { window.GH_DL_ONLY_ = true; window.GH_LAST_DL_ONLY_ = false; makePdf(); };
+    b.parentNode.insertBefore(d, b.nextSibling);
+    b.parentNode.insertBefore(document.createTextNode(' '), d);
+  }
+};
+</script>
+
+<script>
+/* ===== 領収書：その月の請求書の金額を自動で入れる（控え付き） ===== */
+function rcptBtn_() { return document.querySelector('#modal .box button[onclick="makePdf()"]'); }
+function rcptAddBtn_() { return document.querySelector('#modal .box button[onclick^="addItem("]'); }
+function rcptProviso_(ym) {
+  var p = String(ym || '').split('-'), y = Number(p[0]), m = Number(p[1]);
+  return (y && m) ? '令和' + (y - 2018) + '年' + m + '月分グループホーム利用料として' : '';
+}
+/* ----- 利用者以外の請求先（食事業者など） ----- */
+var PAYEES_ = [];
+function rcptIsPayee_() { return /^payee:/.test(String((g('resident') || {}).value || '')); }
+function rcptPayeeOptions_() {
+  var sel = g('resident'); if (!sel) return;
+  var og = document.getElementById('payeeGroup');
+  if (T !== 'receipt') { if (og) og.remove(); return; }
+  var cur = sel.value;
+  if (!og) { og = document.createElement('optgroup'); og.id = 'payeeGroup'; og.label = '利用者以外の請求先'; sel.appendChild(og); }
+  og.innerHTML = PAYEES_.map(function (p) {
+    return '<option value="payee:' + mkEsc_(p.id) + '">' + mkEsc_((p.org ? p.org + '　' : '') + p.name + ' ' + (p.honorific || '御中')) + '</option>';
+  }).join('');
+  if (Array.prototype.some.call(sel.options, function (o) { return o.value === cur; })) sel.value = cur;
+}
+function rcptPayeeBox_() {
+  var box = document.getElementById('payeeBox');
+  if (!box) {
+    var sel = g('resident'), lab = sel ? sel.closest('label') : null;
+    if (!lab) return null;
+    box = document.createElement('div');
+    box.id = 'payeeBox';
+    box.style.cssText = 'font-size:12px;margin:-2px 0 10px';
+    box.innerHTML = '<a href="#" id="payeeToggle" style="color:#2563eb">＋ 請求先（食事業者・保佐人など）を登録・編集</a>'
+      + '<div id="payeeForm" style="display:none;margin-top:6px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc">'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input id="payeeOrg" placeholder="所属（例：〇〇事務所）※なくても可" style="flex:1 1 100%"><input id="payeeName" placeholder="名前（例：〇〇給食／池田 信宏）" style="flex:1;min-width:160px">'
+      + '<select id="payeeHon" style="width:auto"><option>御中</option><option>様</option></select>'
+      + '<input id="payeeMail" type="email" placeholder="メールアドレス（メールで送る場合）" style="flex:1 1 100%"><button type="button" class="btn" id="payeeAdd">登録</button></div>'
+      + '<div id="payeeList" style="margin-top:6px"></div></div>';
+    lab.parentNode.insertBefore(box, lab.nextSibling);
+    document.getElementById('payeeToggle').onclick = function (e) {
+      e.preventDefault();
+      var f = document.getElementById('payeeForm'); f.style.display = f.style.display === 'none' ? 'block' : 'none';
+    };
+    document.getElementById('payeeAdd').onclick = function () {
+      var n = document.getElementById('payeeName'), og = document.getElementById('payeeOrg'), ml = document.getElementById('payeeMail'), bt = document.getElementById('payeeAdd');
+      google.script.run.withSuccessHandler(function (list) {
+        PAYEES_ = list || []; n.value = ''; og.value = ''; ml.value = ''; bt.textContent = '登録'; delete bt.dataset.edit;
+        rcptPayeeList_(); rcptPayeeOptions_(); if (typeof mgrFill_ === 'function') mgrFill_();
+      }).withFailureHandler(fail).savePayee({ id: bt.dataset.edit || '', name: n.value, org: og.value, email: ml.value, honorific: document.getElementById('payeeHon').value });
+    };
+  }
+  return box;
+}
+function rcptPayeeList_() {
+  var el = document.getElementById('payeeList'); if (!el) return;
+  el.innerHTML = PAYEES_.length ? PAYEES_.map(function (p) {
+    return '<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;border-bottom:1px solid #e2e8f0">'
+      + '<span>' + mkEsc_((p.org ? p.org + '　' : '') + p.name + ' ' + (p.honorific || '御中')) + (p.email ? '<br><small style="color:#64748b">' + mkEsc_(p.email) + '</small>' : '') + '</span>'
+      + '<span style="white-space:nowrap"><button type="button" class="btn" data-edit="' + mkEsc_(p.id) + '" style="padding:2px 8px;font-size:11px">編集</button> '
+      + '<button type="button" class="btn" data-del="' + mkEsc_(p.id) + '" style="padding:2px 8px;font-size:11px">登録を外す</button></span></div>';
+  }).join('') : '<span style="color:#64748b">まだ登録がありません。</span>';
+  Array.prototype.forEach.call(el.querySelectorAll('[data-edit]'), function (b) {
+    b.onclick = function () {
+      var p = PAYEES_.filter(function (x) { return x.id === b.getAttribute('data-edit'); })[0]; if (!p) return;
+      document.getElementById('payeeOrg').value = p.org || '';
+      document.getElementById('payeeName').value = p.name || '';
+      document.getElementById('payeeMail').value = p.email || '';
+      document.getElementById('payeeHon').value = p.honorific || '御中';
+      var bt = document.getElementById('payeeAdd'); bt.dataset.edit = p.id; bt.textContent = '変更を保存';
+    };
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-del]'), function (b) {
+    b.onclick = function () {
+      google.script.run.withSuccessHandler(function (list) {
+        PAYEES_ = list || []; rcptPayeeList_(); rcptPayeeOptions_(); loadUsage();
+      }).withFailureHandler(fail).deletePayee(b.getAttribute('data-del'));
+    };
+  });
+}
+function rcptManual_() {
+  var btn = rcptBtn_(), n = g('allNote'), add = rcptAddBtn_(), memo = g('memo');
+  g('items').innerHTML = '';
+  addItem('', 0);
+  if (memo && (!memo.value || /^令和\d+年\d+月分(グループホーム利用料| 利用料)?として$/.test(memo.value))) memo.value = rcptProviso_(g('ym').value).replace('グループホーム利用料として', 'として');
+  if (add) add.style.display = '';
+  if (btn) btn.disabled = false;
+  if (n) n.textContent = '利用者以外の請求先です。項目と金額を入れてください（「項目を追加」で行を増やせます）。PDFは上が領収書、下が控えの1枚です。';
+  sum();
+}
+function rcptLoadBill_() {
+  if (rcptIsPayee_()) return rcptManual_();
+  var add0 = rcptAddBtn_(); if (add0) add0.style.display = 'none';
+  var rid = g('resident').value, ym = g('ym').value, btn = rcptBtn_(), n = g('allNote'), memo = g('memo');
+  g('items').innerHTML = '';
+  if (memo && (!memo.value || /^令和\d+年\d+月分(グループホーム利用料| 利用料)?として$/.test(memo.value))) memo.value = rcptProviso_(ym);
+  if (!rid || !ym) { sum(); return; }
+  if (rid === 'ALL') {
+    if (n) n.textContent = '全員分は、各利用者のその月の請求書の金額で作ります。請求書がまだ無い方は作りません。一人ずつのPDFのほかに、全員分を A4 1枚に2人分（領収証と控え）ずつ並べた「まとめ印刷用」のPDFも作ります。';
+    if (btn) btn.disabled = false;
+    sum();
+    return;
+  }
+  if (n) n.textContent = '請求書の金額を読み込んでいます…';
+  if (btn) btn.disabled = true;
+  google.script.run.withSuccessHandler(function (b) {
+    if (T !== 'receipt' || g('resident').value !== rid || g('ym').value !== ym) return;
+    g('items').innerHTML = '';
+    if (!b) {
+      if (n) n.innerHTML = '<b style="color:#b91c1c">この月の利用者請求書が保存されていません。先に利用者請求書を作成してください。</b>';
+      if (btn) btn.disabled = true;
+      sum();
+      return;
+    }
+    (b.items || []).forEach(function (x) { addItem(x.label, x.amount); });
+    Array.prototype.forEach.call(document.querySelectorAll('#items input'), function (e) {
+      e.readOnly = true; e.style.background = '#f1f5f9';
+    });
+    if (n) n.textContent = 'この月の利用者請求書の金額です（ここでは変更できません）。PDFは上が領収書、下が控えの1枚です。'
+      + (b.fromDocument ? '（以前の請求書のため、合計金額のみ）' : '');
+    if (btn) btn.disabled = false;
+    sum();
+  }).withFailureHandler(function (e) {
+    if (n) n.textContent = '請求書の金額を読み込めませんでした：' + ((e && e.message) || e);
+  }).getMonthlyBill(rid, ym);
+}
+var loadUsageBeforeBill_ = loadUsage;
+loadUsage = function () {
+  if (T === 'receipt') return rcptLoadBill_();
+  return loadUsageBeforeBill_.apply(this, arguments);
+};
+var openMBeforeBill_ = openM;
+openM = function (t) {
+  openMBeforeBill_(t);
+  var add = rcptAddBtn_(), btn = rcptBtn_();
+  if (btn && t !== 'receipt') btn.disabled = false;
+  var box = rcptPayeeBox_();
+  if (box) box.style.display = (t === 'receipt') ? '' : 'none';
+  rcptPayeeOptions_();
+  if (add) add.style.display = (t === 'receipt' && !rcptIsPayee_()) ? 'none' : '';
+  if (t === 'receipt') {
+    google.script.run.withSuccessHandler(function (list) {
+      PAYEES_ = list || []; rcptPayeeList_(); rcptPayeeOptions_();
+    }).getPayees();
+  }
+};
+var mkShowBeforeBill_ = mkShow_;
+mkShow_ = function (html, ok) {
+  if (T === 'receipt') html = String(html).replace('項目が無いため作成しなかった方', '請求書が無いため作成しなかった方');
+  if (T === 'receipt' && ok && /名ぶん作成しました/.test(String(html))) {
+    google.script.run.withSuccessHandler(function (p) {
+      var el = document.getElementById('mkMsg');
+      if (!p || !p.url || !el) return;
+      el.insertAdjacentHTML('beforeend', '<br><a href="' + mkEsc_(p.url) + '" target="_blank"><b>まとめて印刷用のPDFを開く</b></a>（A4 1枚に2人分：領収証と控え）');
+    }).getLastReceiptPrint();
+  }
+  return mkShowBeforeBill_(html, ok);
+};
+/* ----- 左下の内訳（税率・金額・消費税額等）：空欄でもOK ----- */
+function rcptTaxBox_() {
+  var box = document.getElementById('taxBox');
+  if (!box) {
+    var memo = g('memo'), lab = memo ? memo.closest('label') : null;
+    if (!lab) return null;
+    box = document.createElement('div');
+    box.id = 'taxBox';
+    box.style.cssText = 'margin:8px 0;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px';
+    var row = function (i) {
+      return '<div style="display:grid;grid-template-columns:70px 1fr 1fr;gap:6px;margin-top:4px">'
+        + '<input class="txr" data-i="' + i + '" placeholder="税率 %">'
+        + '<input class="txa" data-i="' + i + '" placeholder="金額(税抜・税込)">'
+        + '<input class="txt" data-i="' + i + '" placeholder="消費税額等"></div>';
+    };
+    box.innerHTML = '<b>内訳（税率など）</b><span style="color:#64748b">　空欄のままでも大丈夫です。入れた分だけ領収証の左下に印字します。</span>' + row(0) + row(1);
+    lab.parentNode.insertBefore(box, lab.nextSibling);
+  }
+  return box;
+}
+function rcptTaxValues_() {
+  return [0, 1].map(function (i) {
+    var v = function (c) { var e = document.querySelector('#taxBox .' + c + '[data-i="' + i + '"]'); return e ? String(e.value || '').trim() : ''; };
+    return { rate: v('txr'), amount: v('txa'), taxAmt: v('txt') };
+  });
+}
+var openMBeforeTax_ = openM;
+openM = function (t) {
+  openMBeforeTax_(t);
+  var b = rcptTaxBox_();
+  if (b) {
+    b.style.display = (t === 'receipt') ? '' : 'none';
+    Array.prototype.forEach.call(b.querySelectorAll('input'), function (e) { e.value = ''; });
+  }
+};
+var makePdfBeforeTax_ = makePdf;
+makePdf = function () {
+  if (T !== 'receipt') return makePdfBeforeTax_.apply(this, arguments);
+  var memo = g('memo'), keep = memo.value, tv = rcptTaxValues_();
+  if (tv.some(function (x) { return x.rate || x.amount || x.taxAmt; })) memo.value = keep + '\n@@TAX@@' + JSON.stringify(tv);
+  try { return makePdfBeforeTax_.apply(this, arguments); } finally { memo.value = keep; }
+};
+/* ===== 帳票を作成：避難確保計画書のボタンは使わないので出さない ===== */
+function hideEvacDoc_() {
+  var grid = document.getElementById('officeDocsGrid'); if (!grid) return;
+  Array.prototype.forEach.call(grid.querySelectorAll('button'), function (b) {
+    if (b.textContent.indexOf('避難確保計画書') >= 0 && b.style.display !== 'none') b.style.display = 'none';
+  });
+}
+try { new MutationObserver(hideEvacDoc_).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+setTimeout(hideEvacDoc_, 1500);
+/* ===== 「全員分（まとめて作成）」はサービス提供実績記録だけに出す ===== */
+function allOptSync_() {
+  var s = g('resident'); if (!s) return;
+  var o = s.querySelector('option[value="ALL"]');
+  if (T === 'service') {
+    if (!o) {
+      s.insertAdjacentHTML('afterbegin', '<option value="ALL">★ 全員分（まとめて作成）</option>');
+      s.value = 'ALL';
+      if (typeof s.onchange === 'function') s.onchange();
+    }
+    return;
+  }
+  if (!o) return;
+  var was = s.value === 'ALL';
+  o.remove();
+  if (was) { s.selectedIndex = 0; if (typeof s.onchange === 'function') s.onchange(); }
+}
+try { new MutationObserver(function () { allOptSync_(); }).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+/* ===== 金銭管理者宛請求書：保佐人あてに作成 → 確認してメール送信 ===== */
+function mgrPayeeById_(id) { return PAYEES_.filter(function (p) { return p.id === id; })[0] || null; }
+function mgrResName_() {
+  var s = g('resident'), o = s && s.options[s.selectedIndex];
+  return o ? String(o.textContent).replace(/[\s\u3000]*様[\s\u3000]*$/, '').trim() : '';
+}
+function mgrMemoDefault_() {
+  return mgrResName_() + '様の生活費として、上記の金額をお預かりいたします。\n当預り金は金庫にて保管し、本人の必要時にお渡しいたします。';
+}
+function mgrBox_() {
+  var box = document.getElementById('mgrBox');
+  if (!box) {
+    var anchor = document.getElementById('payeeBox') || (g('resident') && g('resident').closest('label'));
+    if (!anchor) return null;
+    box = document.createElement('div');
+    box.id = 'mgrBox';
+    box.innerHTML = '<label>請求先（保佐人など）<select id="mgrPayee"></select></label>'
+      + '<div id="mgrInfo" style="font-size:12px;color:#475569;margin:-4px 0 8px"></div>';
+    anchor.parentNode.insertBefore(box, anchor.nextSibling);
+    g('mgrPayee').onchange = mgrInfo_;
+  }
+  return box;
+}
+function mgrFill_() {
+  var s = g('mgrPayee'); if (!s) return;
+  var cur = s.value;
+  if (!cur) {
+    var ro = (A && A.office && A.office.residentOffice) || {}, rid = (g('resident') || {}).value;
+    cur = (ro[rid] && ro[rid].managerPayeeId) || '';
+  }
+  s.innerHTML = '<option value="">（選んでください）</option>' + PAYEES_.map(function (p) {
+    return '<option value="' + mkEsc_(p.id) + '">' + mkEsc_((p.org ? p.org + '　' : '') + p.name + ' ' + (p.honorific || '様')) + '</option>';
+  }).join('');
+  if (mgrPayeeById_(cur)) s.value = cur;
+  mgrInfo_();
+}
+function mgrInfo_() {
+  var el = g('mgrInfo'), p = mgrPayeeById_((g('mgrPayee') || {}).value);
+  if (!el) return;
+  el.innerHTML = !PAYEES_.length ? '上の「＋ 請求先を登録・編集」から保佐人の方を登録してください。'
+    : !p ? '' : (p.email ? '送信先：' + mkEsc_(p.email) : '<b style="color:#b91c1c">メールアドレスが未登録です（PDFは作れますが送信はできません）</b>');
+}
+var loadUsageBeforeMgr_ = loadUsage;
+loadUsage = function () {
+  if (T === 'manager') {
+    var memo = g('memo');
+    if (memo && (!memo.value || memo.dataset.auto === memo.value)) { memo.value = mgrMemoDefault_(); memo.dataset.auto = memo.value; }
+    var s = g('mgrPayee'); if (s) s.value = '';
+    mgrFill_();
+    return;
+  }
+  return loadUsageBeforeMgr_.apply(this, arguments);
+};
+var openMBeforeMgr_ = openM;
+openM = function (t) {
+  openMBeforeMgr_(t);
+  var box = mgrBox_(), btn = rcptBtn_(), pbox = document.getElementById('payeeBox');
+  if (pbox) pbox.style.display = (t === 'receipt' || t === 'manager') ? '' : 'none';
+  if (box) box.style.display = (t === 'manager') ? '' : 'none';
+  if (t !== 'manager') return;
+  var memo = g('memo'), ml = g('memoLabel'), n = g('allNote');
+  g('items').innerHTML = '';
+  addItem('小遣い代', 0);
+  if (ml) ml.textContent = 'PDFに入る文（利用者の住所などを足せます）';
+  if (memo) { memo.value = mgrMemoDefault_(); memo.dataset.auto = memo.value; }
+  if (n) n.textContent = '宛名は下で選ぶ保佐人の方になります。作成後、確認画面からPDF付きのメールを送れます。';
+  if (btn) btn.textContent = '作成してメール送信へ';
+  var s = g('mgrPayee'); if (s) s.value = '';
+  google.script.run.withSuccessHandler(function (list) {
+    PAYEES_ = list || []; rcptPayeeList_(); mgrFill_();
+  }).getPayees();
+};
+/* 設定画面の事業所名・法人名（コードに事業所名を書かないため） */
+function mgrSt_(){ return (typeof A!=='undefined'&&A&&A.office&&A.office.settings)||{}; }
+function mgrOfn_(){ return mgrSt_().officeName||''; }
+function mgrCorp_(){ return mgrSt_().companyName||''; }
+var makePdfBeforeMgr_ = makePdf;
+makePdf = function () {
+  if (T !== 'manager') return makePdfBeforeMgr_.apply(this, arguments);
+  var rid = g('resident').value, pid = (g('mgrPayee') || {}).value, p = mgrPayeeById_(pid);
+  if (!rid || rid === 'ALL') { mkShow_('<b>利用者を1人選んでください</b>', false); return; }
+  if (!p) { mkShow_('<b>請求先（保佐人など）を選んでください</b>', false); return; }
+  var items = Array.prototype.map.call(document.querySelectorAll('.item'), function (r) {
+    return { label: r.querySelector('.il').value, amount: Number(r.querySelector('.ia').value || 0) };
+  });
+  var rname = mgrResName_();
+  mkHide_();
+  g('load').classList.remove('hide');
+  google.script.run.withSuccessHandler(function (res) {
+    g('load').classList.add('hide');
+    var body = (p.org ? p.org + '\n' : '') + p.name + ' ' + (p.honorific || '様') + '\n'
+      + 'いつもお世話になっております。\n' + mgrCorp_() + '　' + mgrOfn_() + 'です。\n'
+      + rname + '様の小遣い代に関する請求書を添付いたしますので、ご確認をお願いいたします。\n'
+      + 'ご不明な点等ございましたら、お気軽にご連絡ください。\n何卒よろしくお願い申し上げます。\n'
+      + 'ーーーーーーーーーー\n' + mgrCorp_() + '\n' + mgrOfn_() + '\nーーーーーーーーーー';
+    var subj = '【' + mgrOfn_() + '】' + rname + '様 小遣い代のご請求';
+    mkShow_('<b>PDFを作成しました</b>　' + mkEsc_(res.fileName || '') + '　<a href="' + mkEsc_(res.url || '') + '" target="_blank">PDFを開く</a>'
+      + '<div style="margin-top:8px;color:#1f2937">メールの内容を確認してから送信してください。</div>'
+      + '<label style="margin-top:6px">宛先<input id="mgrTo" type="email"></label>'
+      + '<label>件名<input id="mgrSubj"></label>'
+      + '<label>本文<textarea id="mgrBody" style="min-height:220px"></textarea></label>'
+      + '<button type="button" class="btn" id="mgrSend">この内容で送信</button> '
+      + '<button type="button" class="btn" id="mgrSkip">今は送らない</button>', true);
+    g('mgrTo').value = p.email || '';
+    g('mgrSubj').value = subj;
+    g('mgrBody').value = body;
+    g('mgrSkip').onclick = function () { mkShow_('<b>PDFは保存しました（メールは送っていません）</b>　<a href="' + mkEsc_(res.url || '') + '" target="_blank">PDFを開く</a>', true); };
+    g('mgrSend').onclick = function () {
+      var to = g('mgrTo').value, su = g('mgrSubj').value, bo = g('mgrBody').value;
+      g('load').classList.remove('hide');
+      google.script.run.withSuccessHandler(function () {
+        g('load').classList.add('hide');
+        mkShow_('<b>メールを送信しました</b>　宛先：' + mkEsc_(to) + '<br>添付：' + mkEsc_(res.fileName || ''), true);
+        if (typeof refreshAll === 'function') { try { refreshAll(); } catch (e) {} }
+      }).withFailureHandler(function (e) {
+        g('load').classList.add('hide');
+        alert('送信できませんでした：' + ((e && e.message) || e));
+      }).sendDocMail(res.id, to, su, bo);
+    };
+    if (typeof refreshAll === 'function') { try { refreshAll(); } catch (e) {} }
+  }).withFailureHandler(function (e) {
+    g('load').classList.add('hide');
+    mkShow_('<b>作れませんでした</b><br>' + mkEsc_((e && e.message) ? e.message : e), false);
+  }).createPdf({ type: 'manager', residentId: rid, ym: g('ym').value, memo: g('memo').value + '\n@@MGR@@' + pid, items: items });
+};
+var openMBeforeAllOpt_ = openM;
+openM = function (t) {
+  openMBeforeAllOpt_(t);
+  allOptSync_();
+};
+/* ===== 領収書：選んだ人だけをまとめて印刷（A4 1枚に2人分） ===== */
+function rcptBatchBox_() {
+  var box = document.getElementById('rcptBatch');
+  if (!box) {
+    var memo = g('memo'), lab = memo ? memo.closest('label') : null;
+    if (!lab) return null;
+    box = document.createElement('div');
+    box.id = 'rcptBatch';
+    box.style.cssText = 'margin:10px 0;padding:10px;border:1px solid #93c5fd;border-radius:8px;background:#eff6ff;font-size:13px';
+    lab.parentNode.insertBefore(box, lab);
+  }
+  return box;
+}
+function rcptBatchFill_() {
+  var box = rcptBatchBox_(); if (!box) return;
+  var sel = g('resident');
+  var opts = Array.prototype.filter.call(sel ? sel.options : [], function (o) { return o.value && o.value !== 'ALL' && !/^payee:/.test(o.value); });
+  box.innerHTML = '<b>まとめて印刷</b><span style="color:#475569">　印を付けた人の分を、A4 1枚に2人分（領収証と控え）ずつ並べた1つのPDFにします。金額は各人のその月の請求書から入ります。</span>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0">' + opts.map(function (o) {
+      return '<label style="display:flex;align-items:center;gap:4px;margin:0;font-weight:normal"><input type="checkbox" class="rbPick" value="' + mkEsc_(o.value) + '" style="width:auto">' + mkEsc_(o.textContent) + '</label>';
+    }).join('') + '</div>'
+    + '<button type="button" class="btn" id="rbMake">選んだ人をまとめて作成</button>';
+  g('rbMake').onclick = rcptBatchMake_;
+}
+function rcptBatchMake_() {
+  var ids = Array.prototype.filter.call(document.querySelectorAll('#rcptBatch .rbPick'), function (x) { return x.checked; }).map(function (x) { return x.value; });
+  if (!ids.length) { mkShow_('<b>まとめる人に印を付けてください</b>', false); return; }
+  var memo = g('memo') ? g('memo').value : '', tv = (typeof rcptTaxValues_ === 'function') ? rcptTaxValues_() : [];
+  if (tv.some(function (x) { return x.rate || x.amount || x.taxAmt; })) memo = memo + '\n@@TAX@@' + JSON.stringify(tv);
+  mkHide_();
+  g('load').classList.remove('hide');
+  google.script.run.withSuccessHandler(function (res) {
+    g('load').classList.add('hide');
+    var html = '<b>' + (res.count || 0) + '名分をまとめて作成しました。</b><br>' + mkEsc_((res.made || []).join('、'))
+      + ((res.skipped && res.skipped.length) ? '<br>請求書が無いため作成しなかった方：' + mkEsc_(res.skipped.join('、')) : '')
+      + (res.printUrl ? '<br><a href="' + mkEsc_(res.printUrl) + '" target="_blank"><b>まとめて印刷用のPDFを開く</b></a>' : '');
+    mkShowBeforeBill_(html, !!res.count);
+    if (typeof refreshAll === 'function') { try { refreshAll(); } catch (e) {} }
+  }).withFailureHandler(function (e) {
+    g('load').classList.add('hide');
+    mkShow_('<b>作れませんでした</b><br>' + mkEsc_((e && e.message) ? e.message : e), false);
+  }).createPdf({ type: 'receipt', residentId: 'ALL', residentIds: ids, ym: g('ym').value, memo: memo, items: [] });
+}
+var openMBeforeBatch_ = openM;
+openM = function (t) {
+  openMBeforeBatch_(t);
+  var box = rcptBatchBox_();
+  if (!box) return;
+  box.style.display = (t === 'receipt') ? '' : 'none';
+  if (t === 'receipt') rcptBatchFill_();
+};
+</script>
+
+<script>
+/* ===== 設定：請求の金額（食費の単価・家賃などの固定費） ===== */
+var FEE_LABELS_ = ['訓練等給付費自己負担額', '家賃（補足給付費を除く）', '水光熱費', 'その他日用品費', '共益費', '特定障害者特別給付費（家賃補助）', '生活保護費（家賃補助）'];
+function feeSt_() {
+  // 設定画面を開いたときにサーバーから読んだ最新の金額を使います（読み込み前の空のデータで0が入るのを防ぐため）。
+  if (window.FEE_SERVER_) return window.FEE_SERVER_;
+  var o = (typeof A !== 'undefined' && A && A.office) || (typeof APP !== 'undefined' && APP && APP.office) || null;
+  return (o && o.settings) ? (o.settings.fees || {}) : null;
+}
+function feeMount_() {
+  if (document.getElementById('feeCard')) return true;
+  var sec = g('settings'); if (!sec) return false;
+  var card = document.createElement('div');
+  card.className = 'card'; card.id = 'feeCard'; card.style.marginTop = '14px';
+  var html = '<h3 style="margin:0 0 6px">利用者への請求の金額</h3>'
+    + '<p style="margin:0 0 10px;color:#6b7280;font-size:13px">利用者請求書の請求項目に入る金額です。食費（朝食）・食費（夕食）は「単価 × その月の回数」で入ります。固定費は、利用者ごとに保存した金額があればそちらが優先されます。</p>'
+    + '<label>食費（朝食）1回の単価（円）<input id="fee_b" type="number" min="0" step="1"></label>'
+    + '<label>食費（夕食）1回の単価（円）<input id="fee_d" type="number" min="0" step="1"></label>';
+  FEE_LABELS_.forEach(function (l, i) { html += '<label>' + l + '（円・月額）<input id="fee_i' + i + '" type="number" min="0" step="1"></label>'; });
+  html += '<h4 style="margin:14px 0 4px">建物ごとの家賃（円・月額）</h4>'
+    + '<p style="margin:0 0 8px;color:#6b7280;font-size:13px">GH AI の「建物の登録」の建物ごとに家賃を入れられます。入れた建物に住む利用者の請求書には、この家賃が入ります。空欄（0）の建物は上の「家賃（補足給付費を除く）」を使います。</p>'
+    + '<div id="fee_bld"><span style="color:#6b7280;font-size:13px">建物を読み込んでいます…</span></div>'
+    + '<h4 style="margin:14px 0 4px">建物ごとの共益費（円・月額）</h4>'
+    + '<p style="margin:0 0 8px;color:#6b7280;font-size:13px">建物ごとに共益費を入れられます。入れた建物に住む利用者の請求書には、この共益費が入ります。空欄（0）の建物は上の「共益費」を使います。</p>'
+    + '<div id="fee_cbld"></div>';
+  html += '<button class="btn" type="button" onclick="feeSave_()">金額を保存</button> <span id="fee_msg" style="font-size:13px"></span>';
+  card.innerHTML = html;
+  sec.appendChild(card);
+  feeLoadBuildings_();
+  var vc = document.createElement('div');
+  vc.className = 'card'; vc.id = 'mealVendorCard'; vc.style.marginTop = '14px';
+  vc.innerHTML = '<h3 style="margin:0 0 6px">業者への支払い単価（食数確認表）</h3>'
+    + '<p style="margin:0 0 10px;color:#6b7280;font-size:13px">給食業者さんに払う1食あたりの金額です。食事提供予定の「PDFで保存」（食数確認表）の合計金額に使います。利用者への請求とは別です。</p>'
+    + '<label>朝食1食の単価（円）<input id="mv_b" type="number" min="0" step="1"></label>'
+    + '<label>夕食1食の単価（円）<input id="mv_d" type="number" min="0" step="1"></label>'
+    + '<button class="btn" type="button" onclick="mealVendorSave_()">単価を保存</button> <span id="mv_msg" style="font-size:13px"></span>';
+  sec.appendChild(vc);
+  return true;
+}
+function mealVendorSave_() {
+  var v = { breakfast: Number(g('mv_b').value || 0), dinner: Number(g('mv_d').value || 0) };
+  g('mv_msg').textContent = '保存しています…';
+  google.script.run.withSuccessHandler(function () {
+    var o = (typeof A !== 'undefined' && A && A.office) || (typeof APP !== 'undefined' && APP && APP.office);
+    if (o) { o.settings = o.settings || {}; o.settings.mealVendor = v; }
+    g('mv_msg').innerHTML = '<b style="color:#15803d">保存しました。</b>';
+  }).withFailureHandler(function (e) { g('mv_msg').textContent = '保存できませんでした：' + ((e && e.message) || e); }).saveSettings({ mealVendor: v });
+}
+function feeLoadBuildings_() {
+  google.script.run.withSuccessHandler(function (fs) { window.FEE_SERVER_ = fs || {}; try { feeFill_(); } catch (e) {} feeLoadBuildings2_(); }).withFailureHandler(function () { feeLoadBuildings2_(); }).getFeeSettings();
+}
+function feeLoadBuildings2_() {
+  google.script.run.withSuccessHandler(function (list) {
+    var box = g('fee_bld'); if (!box) return;
+    var f = feeSt_() || {}, rb = f.rentByBuilding || {};
+    if (!list || !list.length) { box.innerHTML = '<span style="color:#6b7280;font-size:13px">GH AI に建物が登録されていません。</span>'; return; }
+    box.innerHTML = list.map(function (b) {
+      return '<label>' + h(b.name) + '<input type="number" min="0" step="1" data-bid="' + h(b.id) + '" value="' + (rb[b.id] != null ? Number(rb[b.id]) : '') + '" placeholder="空欄＝上の家賃"></label>';
+    }).join('');
+    var cb = f.commonByBuilding || {}, cbox = g('fee_cbld');
+    if (cbox) cbox.innerHTML = list.map(function (b) {
+      return '<label>' + h(b.name) + '<input type="number" min="0" step="1" data-cbid="' + h(b.id) + '" value="' + (cb[b.id] != null ? Number(cb[b.id]) : '') + '" placeholder="空欄＝上の共益費"></label>';
+    }).join('');
+  }).withFailureHandler(function (e) { var box = g('fee_bld'); if (box) box.textContent = '建物を読み込めませんでした：' + ((e && e.message) || e); }).getFeeBuildings();
+}
+function feeFill_() {
+  var f = feeSt_(); if (!f) return false;
+  g('fee_b').value = (f.breakfast != null && f.breakfast !== '') ? f.breakfast : 250;
+  g('fee_d').value = (f.dinner != null && f.dinner !== '') ? f.dinner : 500;
+  FEE_LABELS_.forEach(function (l, i) { g('fee_i' + i).value = (f.items && f.items[l] != null) ? f.items[l] : 0; });
+  var mv = mealVendorPrice_();
+  if (g('mv_b')) { g('mv_b').value = mv.b; g('mv_d').value = mv.d; }
+  return true;
+}
+function feeCommonVals_() {
+  var bi = document.querySelectorAll('#fee_cbld input[data-cbid]'), o = {};
+  if (!bi.length) return (feeSt_() || {}).commonByBuilding || {};
+  Array.prototype.forEach.call(bi, function (x) { if (x.value !== '' && Number(x.value) > 0) o[x.getAttribute('data-cbid')] = Number(x.value); });
+  return o;
+}
+function feeSave_() {
+  var items = {};
+  FEE_LABELS_.forEach(function (l, i) { items[l] = Number(g('fee_i' + i).value || 0); });
+  var rb = {}, bi = document.querySelectorAll('#fee_bld input[data-bid]');
+  if (bi.length) Array.prototype.forEach.call(bi, function (x) { if (x.value !== '' && Number(x.value) > 0) rb[x.getAttribute('data-bid')] = Number(x.value); });
+  else rb = (feeSt_() || {}).rentByBuilding || {};
+  var fees = { breakfast: Number(g('fee_b').value || 0), dinner: Number(g('fee_d').value || 0), items: items, rentByBuilding: rb, commonByBuilding: feeCommonVals_() };
+  g('fee_msg').textContent = '保存しています…';
+  google.script.run.withSuccessHandler(function () {
+    var o = (typeof A !== 'undefined' && A && A.office) || (typeof APP !== 'undefined' && APP && APP.office);
+    window.FEE_SERVER_ = fees;
+    if (o) { o.settings = o.settings || {}; o.settings.fees = fees; }
+    g('fee_msg').innerHTML = '<b style="color:#15803d">保存しました。</b>';
+  }).withFailureHandler(function (e) { g('fee_msg').textContent = '保存できませんでした：' + ((e && e.message) || e); }).saveSettings({ fees: fees });
+}
+var feeTimer_ = setInterval(function () { try { if (feeMount_() && feeFill_()) clearInterval(feeTimer_); } catch (e) {} }, 700);
+setTimeout(function () { try { clearInterval(feeTimer_); } catch (e) {} }, 60000);
+/* 請求書を開いたとき、金額が0の固定費に設定の金額を入れます */
+var openMBeforeFee_ = openM;
+openM = function (t) {
+  openMBeforeFee_(t);
+  if (t !== 'invoice') return;
+  var f = feeSt_() || {}, it = f.items || {};
+  Array.prototype.forEach.call(document.querySelectorAll('#items .item'), function (row) {
+    var l = row.querySelector('.il'), p = row.querySelector('.ip');
+    if (!l || !p) return;
+    var v = Number(it[l.value] || 0);
+    if (v && !Number(p.value)) { p.value = v; if (p.oninput) p.oninput(); }
+  });
+};
+</script>
+<script>
+/* ===== 食事の自動連絡の設定 ===== */
+function msFill_(s){
+  g('msEnabled').value=s.enabled?'1':'0';
+  g('msTime').value=s.sendTime||'11:45';
+  g('msTodayD').checked=!!(s.items&&s.items.todayDinner);
+  g('msTomoB').checked=!!(s.items&&s.items.tomoBreakfast);
+  g('msTomoD').checked=!!(s.items&&s.items.tomoDinner);
+  g('msLockB').value=s.lockB||'05:00';
+  g('msLockD').value=s.lockD||'15:30';
+  g('msToken').value='';
+  g('msOfficeTo').value=s.officeTo||'';
+  g('msVendorTo').value=s.vendorTo||'';
+  var ready=s.hasToken&&s.vendorTo;
+  g('msState').textContent='トークン：'+(s.hasToken?'設定済み':'未設定')+'　／　自動送信：'+
+    (s.enabled?(ready?('毎日 '+s.sendTime+' ごろに送ります（5分以内）'):'LINEの設定が済むと送ります'):'止めています');
+}
+function fsFill_(s){
+  g('fsDest1').value=s.dest1||'';g('fsDest2').value=s.dest2||'';g('fsManager').value=s.manager||'';g('fsUsage').value=s.usage||'';
+  if(g('fsStart')){g('fsStart').value=s.startTime||'07:00';g('fsEnd').value=s.endTime||'07:15';g('fsStaff').value=(s.staffCount==null?1:s.staffCount);g('fsPlanSum').value=s.planSummary||'';g('fsRepSum').value=s.reportSummary||'';}
+  g('fsState').textContent='届出者として入る事業所名：'+(s.office||'（未設定）')+'　／　電話：'+(s.phone||'（未設定）');
+}
+function fsLoad(){
+  if(!g('fsCard'))return;
+  google.script.run.withSuccessHandler(fsFill_).withFailureHandler(function(e){g('fsState').textContent=(e&&e.message)||e}).fireSettingsLoad();
+}
+function fsSave(){
+  g('fsState').textContent='保存しています…';
+  google.script.run.withSuccessHandler(function(s){fsFill_(s);alert('消防訓練の書類の設定を保存しました')})
+    .withFailureHandler(function(e){g('fsState').textContent='保存できませんでした：'+((e&&e.message)||e)})
+    .fireSettingsSave({dest1:g('fsDest1').value,dest2:g('fsDest2').value,manager:g('fsManager').value,usage:g('fsUsage').value,
+      startTime:g('fsStart')?g('fsStart').value:'',endTime:g('fsEnd')?g('fsEnd').value:'',staffCount:g('fsStaff')?g('fsStaff').value:'',
+      planSummary:g('fsPlanSum')?g('fsPlanSum').value:'',reportSummary:g('fsRepSum')?g('fsRepSum').value:''});
+}
+function msLoad(){
+  fsLoad();
+  if(!g('msCard'))return;
+  g('msState').textContent='読み込んでいます…';
+  google.script.run.withSuccessHandler(msFill_).withFailureHandler(function(e){g('msState').textContent=(e&&e.message)||e}).mealSettingsLoad();
+}
+function msSave(){
+  var v={enabled:g('msEnabled').value==='1',sendTime:g('msTime').value,
+    items:{todayDinner:g('msTodayD').checked,tomoBreakfast:g('msTomoB').checked,tomoDinner:g('msTomoD').checked},
+    lockB:g('msLockB').value,lockD:g('msLockD').value,
+    token:g('msToken').value,officeTo:g('msOfficeTo').value,vendorTo:g('msVendorTo').value};
+  g('msState').textContent='保存しています…';
+  google.script.run.withSuccessHandler(function(s){msFill_(s);alert('食事の自動連絡を保存しました')})
+    .withFailureHandler(function(e){g('msState').textContent='保存できませんでした：'+((e&&e.message)||e)}).mealSettingsSave(v);
+}
+(function(){
+  var base=window.page;
+  if(typeof base!=='function')return;
+  window.page=function(t){var r=base.apply(this,arguments);if(t==='settings')msLoad();return r;};
+})();
+</script>
+
+<script>
+/* ===== 今月の水光熱費（まとめて入力） ===== */
+var UTIL_AUTO_RE_ = /^((水道料金|ガス代|電気代|日用品代)：([0-9,]*円|二か月に一度の為なし)\s*)*$/;
+function utilPrevYm_() { var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function utilEsc_(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function utilNum_(x) { var s = String(x == null ? '' : x).replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/[^0-9]/g, ''); return s === '' ? 0 : Number(s); }
+function utilOpen(ym) {
+  ym = ym || (T === 'invoice' && g('ym') && g('ym').value) || utilPrevYm_();
+  var ov = document.getElementById('utilOv');
+  if (!ov) {
+    ov = document.createElement('div'); ov.id = 'utilOv';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 10px';
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;padding:18px">読み込んでいます…</div>';
+  ov.style.display = 'flex';
+  google.script.run.withSuccessHandler(utilRender_).withFailureHandler(function (e) { ov.innerHTML = '<div style="background:#fff;border-radius:14px;padding:18px">読み込めませんでした：' + utilEsc_(e && e.message ? e.message : e) + '<br><button class="btn" onclick="utilClose()">閉じる</button></div>'; }).getUtilityBills(ym);
+}
+function utilClose() { var ov = document.getElementById('utilOv'); if (ov) ov.style.display = 'none'; }
+function utilRender_(d) {
+  var ov = document.getElementById('utilOv'); if (!ov) return;
+  var val = function (r, k) { var e = (d.values || {})[r.id] || {}; return (e[k] === '' || e[k] == null) ? '' : e[k]; };
+  var inp = function (r, k) { return '<td style="padding:4px"><input class="utilIn" data-rid="' + utilEsc_(r.id) + '" data-k="' + k + '" value="' + utilEsc_(val(r, k)) + '" inputmode="numeric" oninput="utilSum_()" style="width:100%;box-sizing:border-box;text-align:right;padding:6px"></td>'; };
+  var rows = (d.residents || []).map(function (r) {
+    return '<tr data-rid="' + utilEsc_(r.id) + '"><td style="padding:4px 6px;white-space:nowrap"><b>' + utilEsc_(r.name) + '</b></td>' + inp(r, 'water') + inp(r, 'gas') + inp(r, 'elec') + '<td class="utilTot" style="padding:4px 6px;text-align:right;white-space:nowrap;font-weight:700"></td>' + inp(r, 'supplies') + inp(r, 'burden').replace('<input ', '<input placeholder="' + (r.needBurden ? '要入力' : '') + '" ') + '</tr>';
+  }).join('');
+  var m = Number(String(d.ym).slice(5, 7));
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;padding:18px">' +
+    '<h2 style="margin:0 0 6px">' + m + '月分の水光熱費・日用品・自己負担額</h2>' +
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label style="margin:0">対象月 <input type="month" id="utilYm" value="' + utilEsc_(d.ym) + '" onchange="utilOpen(this.value)"></label></div>' +
+    '<p style="margin:0 0 10px;color:#64748b;font-size:13px">検針票の金額（円）を入れて「保存」を押します。利用者請求書の「水光熱費」に合計が、備考に「水道料金・ガス代・電気代」が自動で入ります。日用品は「その他日用品費」の金額と、備考の「日用品代：○円」に入ります（請求書の画面には日用品の欄は出ません）。日用品を空欄にした方は、設定の標準の金額になります。自己負担額は、国保連の請求で決まった額を入れると「訓練等給付費自己負担額」に入ります。「要入力」の方が空欄のままだと全員分の請求書は作れないので、0円の月は0と入れてください。</p>' +
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="background:#f1f5f9"><th style="text-align:left;padding:6px">利用者</th><th style="padding:6px">水道料金</th><th style="padding:6px">ガス代</th><th style="padding:6px">電気代</th><th style="padding:6px;text-align:right">水光熱費合計</th><th style="padding:6px">日用品</th><th style="padding:6px">自己負担額</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<div style="display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap"><button class="btn" onclick="utilSave_()">保存</button><button class="btn" onclick="utilClose()">閉じる</button><span id="utilMsg" style="font-size:13px"></span></div></div>';
+  utilSum_();
+}
+function utilSum_() {
+  Array.prototype.forEach.call(document.querySelectorAll('#utilOv tr[data-rid]'), function (tr) {
+    var ins = tr.querySelectorAll('.utilIn'), any = false, t = 0;
+    Array.prototype.forEach.call(ins, function (i) { if (/^(supplies|burden)$/.test(i.getAttribute('data-k'))) return; if (String(i.value).trim() !== '') { any = true; t += utilNum_(i.value); } });
+    tr.querySelector('.utilTot').textContent = any ? '￥' + t.toLocaleString('ja-JP') : '';
+  });
+}
+function utilSave_() {
+  var ym = g('utilYm').value, values = {};
+  Array.prototype.forEach.call(document.querySelectorAll('#utilOv .utilIn'), function (i) {
+    var rid = i.getAttribute('data-rid'); values[rid] = values[rid] || {};
+    values[rid][i.getAttribute('data-k')] = String(i.value).trim();
+  });
+  var msg = g('utilMsg'); if (msg) msg.textContent = '保存しています…';
+  google.script.run.withSuccessHandler(function () {
+    if (msg) msg.innerHTML = '<b style="color:#15803d">保存しました</b>';
+    if (T === 'invoice' && g('ym') && g('ym').value === ym && typeof loadUsage === 'function') loadUsage();
+  }).withFailureHandler(function (e) { if (msg) msg.textContent = '保存できませんでした：' + (e && e.message ? e.message : e); }).saveUtilityBills(ym, values);
+}
+/* 請求書の画面：一人分を作るときは、その方の水光熱費と備考を入れます */
+function utilFillInvoice_() {
+  if (T !== 'invoice') return;
+  var rid = g('resident') && g('resident').value, ym = g('ym') && g('ym').value;
+  if (!rid || rid === 'ALL' || !ym) return;
+  google.script.run.withSuccessHandler(function (a) {
+    if (T !== 'invoice' || g('resident').value !== rid || g('ym').value !== ym) return;
+    var u = a && a.utility, memo = g('memo');
+    if (u) {
+      Array.prototype.forEach.call(document.querySelectorAll('#items .item'), function (row) {
+        var l = row.querySelector('.il'), p = row.querySelector('.ip'), q = row.querySelector('.iq');
+        if (l && p && l.value === '水光熱費') { p.value = u.total; if (q) q.value = 1; if (p.oninput) p.oninput(); }
+      });
+    }
+    if (a && a.supplies != null) {
+      Array.prototype.forEach.call(document.querySelectorAll('#items .item'), function (row) {
+        var l = row.querySelector('.il'), p = row.querySelector('.ip'), q = row.querySelector('.iq');
+        if (l && p && l.value === 'その他日用品費') { p.value = a.supplies; if (q) q.value = 1; if (p.oninput) p.oninput(); }
+      });
+    }
+    if (a && a.burden != null) {
+      Array.prototype.forEach.call(document.querySelectorAll('#items .item'), function (row) {
+        var l = row.querySelector('.il'), p = row.querySelector('.ip'), q = row.querySelector('.iq');
+        if (l && p && l.value === '訓練等給付費自己負担額') { p.value = a.burden; if (q) q.value = 1; if (p.oninput) p.oninput(); }
+      });
+    }
+    // 備考：水道・ガス・電気と、登録した固定費（駐車場代など）を自動で入れます。
+    // 手で書き足した備考は消さないよう、空欄・ひな形・前回自動で入れた文のときだけ入れ替えます。
+    if (memo) {
+      var cur = memo.value.trim();
+      if (!cur || UTIL_AUTO_RE_.test(cur) || (memo.dataset.auto && memo.dataset.auto === memo.value)) {
+        memo.value = (a && a.memo) || '';
+        memo.dataset.auto = memo.value;
+      }
+    }
+    if (typeof sum === 'function') sum();
+  }).getInvoiceAuto(rid, ym);
+}
+var loadUsageBeforeUtil_ = loadUsage;
+loadUsage = function () { var r = loadUsageBeforeUtil_.apply(this, arguments); try { utilFillInvoice_(); } catch (e) {} return r; };
+function utilBtnSync_() {
+  var items = g('items'); if (!items) return;
+  var box = document.getElementById('utilBtnBox');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'utilBtnBox'; box.style.cssText = 'margin:6px 0 8px';
+    box.innerHTML = '<button class="btn" type="button" onclick="utilOpen()">💡 水光熱費・日用品・自己負担額をまとめて入力</button> <span style="color:#64748b;font-size:12px">全員分の水道・ガス・電気・日用品を1画面で入れられます。「その他日用品費」はここで入れた金額が自動で入ります</span>';
+    items.parentNode.insertBefore(box, items);
+  }
+  box.style.display = (T === 'invoice') ? '' : 'none';
+}
+var openMBeforeUtil_ = openM;
+openM = function (t) { var r = openMBeforeUtil_.apply(this, arguments); try { utilBtnSync_(); } catch (e) {} return r; };
+</script>
+
+<script>
+/* ===== 利用者ごとの固定費の登録（駐車場代など） ===== */
+var FIX_DATA_ = [];
+function fixOpen() {
+  var ov = document.getElementById('fixOv');
+  if (!ov) {
+    ov = document.createElement('div'); ov.id = 'fixOv';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 10px';
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:680px;width:100%;padding:18px">読み込んでいます…</div>';
+  ov.style.display = 'flex';
+  google.script.run.withSuccessHandler(function (list) { FIX_DATA_ = list || []; fixRender_(); }).withFailureHandler(function (e) { ov.innerHTML = '<div style="background:#fff;border-radius:14px;padding:18px">読み込めませんでした：' + utilEsc_(e && e.message ? e.message : e) + '<br><button class="btn" onclick="fixClose()">閉じる</button></div>'; }).getFixedItems();
+}
+function fixClose() { var ov = document.getElementById('fixOv'); if (ov) ov.style.display = 'none'; }
+function fixRow_(rid, x) {
+  return '<div class="fixRow" data-rid="' + utilEsc_(rid) + '" style="display:flex;gap:6px;margin:4px 0">' +
+    '<input class="fixL" value="' + utilEsc_(x.label || '') + '" placeholder="項目名（例：駐車場代）" style="flex:2;padding:6px">' +
+    '<input class="fixA" value="' + utilEsc_(x.amount === 0 || x.amount ? x.amount : '') + '" placeholder="金額（円）" inputmode="numeric" style="flex:1;text-align:right;padding:6px">' +
+    '<button class="btn" type="button" onclick="this.parentNode.remove()" style="padding:4px 10px">削除</button></div>';
+}
+function fixAdd_(rid) {
+  var box = document.querySelector('#fixOv .fixBox[data-rid="' + rid + '"] .fixRows'); if (!box) return;
+  box.insertAdjacentHTML('beforeend', fixRow_(rid, { label: '', amount: '' }));
+}
+function fixRender_() {
+  var ov = document.getElementById('fixOv'); if (!ov) return;
+  var blocks = FIX_DATA_.map(function (r) {
+    return '<div class="fixBox" data-rid="' + utilEsc_(r.id) + '" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin:8px 0">' +
+      '<b>' + utilEsc_(r.name) + '</b><div class="fixRows">' + (r.items || []).map(function (x) { return fixRow_(r.id, x); }).join('') + '</div>' +
+      '<button class="btn" type="button" onclick="fixAdd_(\'' + utilEsc_(r.id) + '\')" style="margin-top:4px;padding:4px 10px">＋ 項目を追加</button></div>';
+  }).join('');
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:680px;width:100%;padding:18px">' +
+    '<h2 style="margin:0 0 6px">利用者ごとの固定費</h2>' +
+    '<p style="margin:0 0 8px;color:#64748b;font-size:13px">駐車場代など、その利用者だけに毎月同じ金額でかかる項目を登録します。利用者請求書を作るとき、その項目の行が自動で入ります（1人分でも全員分でも）。月によって金額が違うものは登録せず、請求書の画面で入れてください。</p>' +
+    blocks +
+    '<div style="display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap"><button class="btn" onclick="fixSave_()">保存</button><button class="btn" onclick="fixClose()">閉じる</button><span id="fixMsg" style="font-size:13px"></span></div></div>';
+}
+function fixSave_() {
+  var map = {};
+  Array.prototype.forEach.call(document.querySelectorAll('#fixOv .fixBox'), function (b) {
+    var rid = b.getAttribute('data-rid');
+    map[rid] = Array.prototype.map.call(b.querySelectorAll('.fixRow'), function (row) {
+      return { label: row.querySelector('.fixL').value, amount: row.querySelector('.fixA').value };
+    }).filter(function (x) { return String(x.label).trim(); });
+  });
+  var msg = g('fixMsg'); if (msg) msg.textContent = '保存しています…';
+  google.script.run.withSuccessHandler(function () {
+    if (msg) msg.innerHTML = '<b style="color:#15803d">保存しました</b>';
+    if (T === 'invoice' && typeof loadUsage === 'function') loadUsage();
+  }).withFailureHandler(function (e) { if (msg) msg.textContent = '保存できませんでした：' + (e && e.message ? e.message : e); }).saveFixedItems(map);
+}
+/* 請求書の画面：一人分を作るときは、その方の固定費の行を入れます */
+function fixFillInvoice_() {
+  if (T !== 'invoice') return;
+  var rid = g('resident') && g('resident').value;
+  if (!rid || rid === 'ALL') return;
+  google.script.run.withSuccessHandler(function (list) {
+    if (T !== 'invoice' || g('resident').value !== rid) return;
+    (list || []).forEach(function (f) {
+      var row = Array.prototype.filter.call(document.querySelectorAll('#items .item'), function (r) { var l = r.querySelector('.il'); return l && l.value === f.label; })[0];
+      if (!row && typeof addItem === 'function') { addItem(f.label, 0); row = g('items').lastElementChild; }
+      if (!row) return;
+      var p = row.querySelector('.ip'), q = row.querySelector('.iq');
+      if (p) { p.value = f.amount; if (q) q.value = 1; if (p.oninput) p.oninput(); }
+    });
+    if (typeof sum === 'function') sum();
+  }).getFixedFor(rid);
+}
+var loadUsageBeforeFix_ = loadUsage;
+loadUsage = function () { var r = loadUsageBeforeFix_.apply(this, arguments); try { fixFillInvoice_(); } catch (e) {} return r; };
+function fixBtnSync_() {
+  var ub = document.getElementById('utilBtnBox'); if (!ub) return;
+  if (!document.getElementById('fixBtn')) {
+    var b = document.createElement('button'); b.id = 'fixBtn'; b.className = 'btn'; b.type = 'button';
+    b.textContent = '📌 固定費の登録（駐車場代など）'; b.onclick = function () { fixOpen(); }; b.style.marginLeft = '6px';
+    var first = ub.querySelector('button'); if (first) first.insertAdjacentElement('afterend', b); else ub.appendChild(b);
+  }
+}
+var openMBeforeFix_ = openM;
+openM = function (t) { var r = openMBeforeFix_.apply(this, arguments); try { fixBtnSync_(); } catch (e) {} return r; };
+</script>
+</body></html>
+
+<script>
+/* ===== 保存先フォルダの説明と、アプリ製作者への連絡文 ===== */
+var GH_OWNER_ = '';
+function ghFolderHelpHtml_(key) {
+  return '<div class="gh-folder-help" style="margin:6px 0 14px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-size:13px;line-height:1.7;color:#334155">'
+    + '<b>フォルダのIDとURLについて</b><br>'
+    + '① Googleドライブで保存先にしたいフォルダを開きます。<br>'
+    + '② ブラウザの上のアドレス欄に <code>https:' + '/' + '/drive.google.com/drive/folders/1AbC…</code> のように出ます。これがフォルダの<b>URL</b>です。<br>'
+    + '③ 最後の <code>folders/</code> より後ろの英数字（<code>1AbC…</code> の部分）がフォルダの<b>ID</b>です。URLをそのまま貼っても、IDだけでも大丈夫です。<br>'
+    + '<b style="color:#b45309">大事：</b>帳票はアプリ製作者のGoogleアカウントで作られます。そのフォルダを、次のアカウントに「編集者」で共有してください。'
+    + '共有していないと保存できません。<br>共有するアカウント：<b class="gh-owner">' + (GH_OWNER_ ? h(GH_OWNER_) : '確認中…') + '</b><br>'
+    + '共有のしかたが分からないときや、共有したあとは、アプリ製作者に連絡してください。'
+    + '<div style="margin-top:6px"><button type="button" class="btn gray" onclick="ghFolderMail_(\'' + key + '\')">アプリ製作者への連絡文を作る</button></div>'
+    + '<div id="ghFolderMail_' + key + '" style="display:none;margin-top:8px"></div></div>';
+}
+function ghFolderMail_(key) {
+  var box = document.getElementById('ghFolderMail_' + key);
+  if (!box) return;
+  if (box.style.display === 'block') { box.style.display = 'none'; return; }
+  var st = (typeof A !== 'undefined' && A && A.office && A.office.settings) || {};
+  var input = g(key === 'root' ? 'sf_root' : 'outputFolderId');
+  var url = input && input.value ? String(input.value).trim() : '（ここにフォルダのURLを貼ってください）';
+  if (url && !/^https?:/.test(url) && url.indexOf('（') !== 0) url = 'https:' + '/' + '/drive.google.com/drive/folders/' + url;   // 「//」を続けて書くと配信時に行が削られるので分けています
+  var text = 'アプリ製作者　様\n\n'
+    + 'お世話になっております。' + (st.officeName || st.companyName || '（事業所名）') + 'の（お名前）です。\n'
+    + 'GH OFFICE の帳票の保存先として、下記のGoogleドライブのフォルダを使いたいと考えています。\n'
+    + 'アプリのGoogleアカウント（' + (GH_OWNER_ || '共有するアカウント') + '）に「編集者」として共有しましたので、\n'
+    + '保存できるかご確認をお願いいたします。\n'
+    + '（共有がうまくできていない場合は、追加のしかたを教えていただけると助かります。）\n\n'
+    + '・事業所名：' + (st.officeName || '') + '\n'
+    + '・保存先フォルダのURL：' + url + '\n'
+    + '・共有したアカウント：' + (GH_OWNER_ || '') + '\n\n'
+    + 'どうぞよろしくお願いいたします。';
+  box.innerHTML = '<textarea id="ghFolderMailText_' + key + '" style="width:100%;min-height:220px;font-size:13px">' + h(text) + '</textarea>'
+    + '<button type="button" class="btn" onclick="ghFolderMailCopy_(\'' + key + '\')">連絡文をコピー</button>'
+    + '<span class="muted" style="margin-left:8px">メールやLINEに貼り付けて送ってください。（お名前）の所は書きかえてください。</span>';
+  box.style.display = 'block';
+}
+function ghFolderMailCopy_(key) {
+  var t = document.getElementById('ghFolderMailText_' + key);
+  if (!t) return;
+  t.select();
+  try {
+    if (navigator.clipboard) navigator.clipboard.writeText(t.value).then(function () { alert('コピーしました'); }, function () { document.execCommand('copy'); alert('コピーしました'); });
+    else { document.execCommand('copy'); alert('コピーしました'); }
+  } catch (e) { alert('コピーできませんでした。文章を長押し（右クリック）してコピーしてください。'); }
+}
+function ghMountFolderHelp_() {
+  [['outputFolderId', 'out'], ['sf_root', 'root']].forEach(function (p) {
+    var el = g(p[0]);
+    if (!el || document.getElementById('ghFolderHelpBox_' + p[1])) return;
+    var lab = el.closest('label') || el;
+    var div = document.createElement('div');
+    div.id = 'ghFolderHelpBox_' + p[1];
+    div.innerHTML = ghFolderHelpHtml_(p[1]);
+    lab.parentNode.insertBefore(div, lab.nextSibling);
+  });
+  if (GH_OWNER_) Array.prototype.forEach.call(document.querySelectorAll('.gh-owner'), function (e) { e.textContent = GH_OWNER_; });
+}
+try { google.script.run.withSuccessHandler(function (m) { GH_OWNER_ = m || ''; ghMountFolderHelp_(); }).ghOwnerAccount(); } catch (e) {}
+setInterval(function () { try { ghMountFolderHelp_(); } catch (e) {} }, 1500);
+</script>
+
+<script>
+/* 「端末にダウンロードのみ」で作ったときは、メッセージの「ドライブに保存し」を言いかえます */
+(function () {
+  function fix(s) {
+    // テスト用はいつもダウンロードだけなので、メッセージは常に言いかえます
+    return String(s).replace(/ドライブに保存し、この端末にもダウンロードしました/g, 'この端末にダウンロードしました（ドライブには保存していません）')
+      .replace(/／この端末にもダウンロードしました/g, '');
+  }
+  var a0 = window.alert;
+  window.alert = function (s) { var r = a0.call(window, fix(s)); window.GH_LAST_DL_ONLY_ = false; return r; };
+  var wait = setInterval(function () {
+    if (typeof mkShow_ !== 'function') return;
+    clearInterval(wait);
+    var m0 = mkShow_;
+    mkShow_ = function (html, ok) { var r = m0(fix(html), ok); if (window.GH_LAST_DL_ONLY_ && /しました/.test(String(html))) window.GH_LAST_DL_ONLY_ = false; return r; };
+  }, 500);
+  setTimeout(function () { clearInterval(wait); }, 30000);
+})();
+</script>
+
+<script>
+/* 請求書の画面では「その他日用品費」の欄を出しません（金額は「水光熱費・日用品をまとめて入力」から自動で入ります）。 */
+function supHideRows_() {
+  var box = document.getElementById('items'); if (!box) return;
+  Array.prototype.forEach.call(box.querySelectorAll('.item'), function (row) {
+    var l = row.querySelector('.il');
+    var hide = (typeof T !== 'undefined' && T === 'invoice') && l && l.value === 'その他日用品費';
+    row.style.display = hide ? 'none' : '';
+  });
+}
+(function () {
+  var start = function () {
+    var box = document.getElementById('items');
+    if (!box) { setTimeout(start, 500); return; }
+    new MutationObserver(function () { supHideRows_(); }).observe(box, { childList: true, subtree: true });
+    supHideRows_();
+  };
+  start();
+  if (typeof openM === 'function') {
+    var openMBeforeSup_ = openM;
+    openM = function () { var r = openMBeforeSup_.apply(this, arguments); try { supHideRows_(); } catch (e) {} return r; };
+  }
+})();
+</script>

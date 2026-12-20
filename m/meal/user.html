@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><script>// ===== 旧「こもれび 食事申込」の利用者画面：google.script.run を、アプリの中のしくみにつなぎます =====
+(function () {
+  var H = parent.GHMealHost;
+  function make(ok, ng) {
+    return new Proxy({}, { get: function (_, name) {
+      if (name === 'withSuccessHandler') return function (f) { return make(f, ng); };
+      if (name === 'withFailureHandler') return function (g) { return make(ok, g); };
+      if (name === 'withUserObject') return function () { return make(ok, ng); };
+      if (typeof name !== 'string' || name === 'then') return undefined;
+      return function () {
+        var args = Array.prototype.slice.call(arguments);
+        H.call(name, args).then(function (v) { if (ok) ok(v); }, function (e) { console.error(name, e); if (ng) ng(e instanceof Error ? e : new Error(String(e))); });
+      };
+    } });
+  }
+  window.google = { script: { run: make(null, null), host: { close: function () {}, setHeight: function () {} } } };
+  try { sessionStorage.setItem('mealToken', H.token()); } catch (e) {}
+  // 職員が代わりに開いているときは、ログアウトのボタンを出しません
+  if (!(parent.GHBoot && parent.GHBoot.Cloud && parent.GHBoot.Cloud.isResident && parent.GHBoot.Cloud.isResident())) {
+    var st = document.createElement('style'); st.textContent = '#logoutBtn{display:none!important}'; (document.head || document.documentElement).appendChild(st);
+  }
+})();
+
+</script>
+
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#fff; --ink:#15202b; --sub:#5b6b7c; --line:#dfe5ec;
+    --yes:#1f7a3d; --yes-bg:#e8f5ec;
+    --no:#8a8f96;  --no-bg:#eef0f2;
+    --paid:#9a5b00; --paid-bg:#fdf1dd;
+    --accent:#1b4f8a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+       font-size:17px;line-height:1.6;-webkit-text-size-adjust:100%}
+  .wrap{max-width:560px;margin:0 auto;padding:16px}
+  h1{font-size:20px;margin:0 0 4px}
+  .muted{color:var(--sub);font-size:14px}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+
+  label{display:block;font-size:14px;color:var(--sub);margin:12px 0 4px}
+  input{width:100%;padding:14px;font-size:17px;border:1px solid var(--line);
+        border-radius:10px;background:#fff;color:var(--ink)}
+  button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid transparent}
+  .primary{width:100%;padding:15px;background:var(--accent);color:#fff;font-size:17px;font-weight:600;margin-top:18px}
+  .primary:disabled{opacity:.5}
+  .link{background:none;border:none;color:var(--accent);padding:6px;font-size:14px;text-decoration:underline}
+
+  .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+  .bar button{padding:10px 14px;background:#fff;border:1px solid var(--line);font-size:15px}
+  .bar .ym{font-weight:700;font-size:17px}
+
+  table{width:100%;border-collapse:collapse}
+  th{font-size:13px;color:var(--sub);font-weight:600;padding:0 0 8px;text-align:center}
+  th.dcol{text-align:left;padding-left:2px}
+  td{border-top:1px solid var(--line);padding:6px 0}
+  td.dcol{font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:2px}
+  td.dcol .n{font-size:17px;font-weight:600}
+  td.dcol .w{font-size:13px;color:var(--sub);margin-left:3px}
+  tr.sat td.dcol .w{color:#2566b0}
+  tr.sun td.dcol .w{color:#b02525}
+  tr.past{opacity:.45}
+  tr.today td{background:#fffbe9}
+
+  .pill{width:100%;padding:11px 0;font-size:15px;font-weight:700;border:1px solid var(--line);background:#fff}
+  .pill.yes{color:var(--yes);background:var(--yes-bg);border-color:#bfe0cb}
+  .pill.no{color:var(--no);background:var(--no-bg)}
+  .pill.paid{color:var(--paid);background:var(--paid-bg);border-color:#f0dcb8}
+  .pill:disabled{cursor:default;opacity:.8}
+
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--sub);margin-top:12px}
+  .legend b{font-weight:700}
+
+  .notice{background:#fffbe9;border:1px solid #f0e2b0;border-radius:10px;padding:12px;font-size:14px;margin-bottom:12px}
+  .err{background:#fdeceb;border:1px solid #f3c3bf;border-radius:10px;padding:12px;font-size:14px;margin-top:12px;color:#9b241a}
+  .hide{display:none}
+
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;max-width:92%;
+         background:#15202b;color:#fff;padding:13px 16px;border-radius:10px;font-size:14px;
+         box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:9}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===== ログイン ===== -->
+  <div id="loginView">
+    <div class="card">
+      <h1>お食事の申込</h1>
+      <p class="muted">グループホームこもれび</p>
+      <label for="lid">ID</label>
+      <input id="lid" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="lpw">パスワード</label>
+      <input id="lpw" type="password" autocomplete="current-password">
+      <button class="primary" id="loginBtn">ログイン</button>
+      <div id="loginErr" class="err hide"></div>
+    </div>
+    <p class="muted">IDやパスワードがわからないときは、事務所におたずねください。</p>
+  </div>
+
+  <!-- ===== 予定 ===== -->
+  <div id="planView" class="hide">
+    <div class="bar">
+      <div>
+        <div id="who" style="font-weight:700"></div>
+        <div class="muted">お食事の申込</div>
+      </div>
+      <button class="link" id="logoutBtn">ログアウト</button>
+    </div>
+
+    <div class="notice" id="notice"></div>
+
+    <div class="card">
+      <div class="bar">
+        <button id="prev">← 前の月</button>
+        <span class="ym" id="ym"></span>
+        <button id="next">次の月 →</button>
+      </div>
+
+      <table>
+        <thead>
+          <tr><th class="dcol" style="width:28%">日</th><th style="width:36%">朝食</th><th style="width:36%">夕食</th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+
+      <div class="legend">
+        <span><b style="color:var(--yes)">有</b> お食事あり</span>
+        <span><b style="color:var(--no)">無</b> お食事なし</span>
+        <span><b style="color:var(--paid)">払</b> 料金がかかります</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+var TOKEN = null, YM = null, BUSY = false;
+
+function $(id){ return document.getElementById(id); }
+
+function toast(msg, ms){
+  var t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(function(){ t.remove(); }, ms || 3200);
+}
+
+/* ---- ログイン ---- */
+$('loginBtn').onclick = function(){
+  var id = $('lid').value.trim(), pw = $('lpw').value;
+  if(!id || !pw){ showLoginErr('IDとパスワードを入れてください。'); return; }
+  $('loginBtn').disabled = true;
+  $('loginBtn').textContent = '確認しています…';
+  google.script.run.withSuccessHandler(function(r){
+    $('loginBtn').disabled = false;
+    $('loginBtn').textContent = 'ログイン';
+    if(!r.ok){ showLoginErr(r.msg); return; }
+    TOKEN = r.token;
+    try{ sessionStorage.setItem('mealToken', TOKEN); }catch(e){}
+    $('loginView').classList.add('hide');
+    $('planView').classList.remove('hide');
+    load(null);
+  }).withFailureHandler(function(e){
+    $('loginBtn').disabled = false;
+    $('loginBtn').textContent = 'ログイン';
+    showLoginErr('通信に失敗しました。もう一度お試しください。');
+  }).mealLogin(id, pw);
+};
+
+$('lpw').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('loginBtn').click(); });
+
+function showLoginErr(m){
+  var el = $('loginErr'); el.textContent = m; el.classList.remove('hide');
+}
+
+$('logoutBtn').onclick = function(){
+  google.script.run.mealLogout(TOKEN);
+  try{ sessionStorage.removeItem('mealToken'); }catch(e){}
+  location.reload();
+};
+
+/* ---- 予定の読み込み ---- */
+$('prev').onclick = function(){ load(shiftMonth(YM, -1)); };
+$('next').onclick = function(){ load(shiftMonth(YM, 1)); };
+
+function shiftMonth(ym, n){
+  var y = Number(ym.slice(0,4)), m = Number(ym.slice(5,7)) + n;
+  y += Math.floor((m-1)/12); m = ((m-1)%12+12)%12 + 1;
+  return y + '-' + ('0'+m).slice(-2);
+}
+
+function load(ym){
+  google.script.run.withSuccessHandler(render).withFailureHandler(function(){
+    toast('読み込みに失敗しました。通信状況をご確認ください。');
+  }).mealMyPlan(TOKEN, ym);
+}
+
+function render(r){
+  if(!r.ok){ expired(); return; }
+  YM = r.ym;
+  $('who').textContent = r.name;
+  $('ym').textContent = Number(r.ym.slice(0,4)) + '年' + Number(r.ym.slice(5,7)) + '月';
+  drawNotice(r);
+
+  var tb = $('rows'); tb.innerHTML = '';
+  r.days.forEach(function(d){
+    var tr = document.createElement('tr');
+    tr.className = (d.w === '土' ? 'sat ' : d.w === '日' ? 'sun ' : '')
+                 + ((d.lockB === 'past' && d.lockD === 'past') ? 'past ' : '')
+                 + (d.date === r.today ? 'today' : '');
+
+    var td0 = document.createElement('td');
+    td0.className = 'dcol';
+    td0.innerHTML = '<span class="n">' + d.d + '</span><span class="w">' + d.w + '</span>';
+    tr.appendChild(td0);
+
+    tr.appendChild(cell(d, 'b', d.b, d.lockB));
+    tr.appendChild(cell(d, 'd', d.e, d.lockD));
+    tb.appendChild(tr);
+  });
+}
+
+function jpDate(s){
+  var d = new Date(Number(s.slice(0,4)), Number(s.slice(5,7))-1, Number(s.slice(8,10)));
+  var w = ['日','月','火','水','木','金','土'][d.getDay()];
+  return Number(s.slice(5,7)) + '月' + Number(s.slice(8,10)) + '日(' + w + ')';
+}
+
+function drawNotice(r){ window.__mealLocked = !!(r && r.afterFreeLocked); if (r && r.noticeHtml) { $('notice').innerHTML = r.noticeHtml; return; }
+  var t = new Date(Number(r.today.slice(0,4)), Number(r.today.slice(5,7))-1, Number(r.today.slice(8,10)));
+  t.setDate(t.getDate() + 2);
+  var a = t.getFullYear() + '-' + ('0'+(t.getMonth()+1)).slice(-2) + '-' + ('0'+t.getDate()).slice(-2);
+
+  $('notice').innerHTML =
+      '<p style="margin:0 0 10px"><b>' + jpDate(a) + 'から先</b>の分は、いつでも自由に変えられます。</p>'
+    + '<p style="margin:0 0 10px"><b>' + jpDate(r.today) + 'と' + jpDate(r.tomorrow) + '</b>の分は、すでにお食事の準備を進めているため、<br>'
+    + '「無し」にした場合でも料金がかかります（「払」と表示されます）。</p>'
+    + '<p style="margin:0 0 10px">本日分のキャンセルは、<b>朝食は朝5時</b>、<b>夕食は15時30分</b>までです。<br>'
+    + 'それを過ぎると、前日、当日分の変更はできません。</p>'
+    + '<p style="margin:0 0 10px">「払」から「有」に戻せるのは、<b>夕食はその日の朝7時</b>、<b>朝食は前日の夕方16時</b>までです（ご飯の準備のため）。</p>'
+    + (r.early || []).map(function(p){
+        var md = function(s){ return Number(s.slice(5,7)) + '月' + Number(s.slice(8,10)) + '日'; };
+        return '<p style="margin:0 0 10px;padding:8px 10px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74">'
+          + '<b>' + (p.label || 'お知らせ') + '（' + md(p.from) + '〜' + md(p.to) + '）</b>の分は、<b style="color:#c2410c">' + md(p.until) + 'まで</b>にお決めください。<br>'
+          + 'それを過ぎると「無し」にした場合でも料金がかかります（「払」と表示されます）。</p>';
+      }).join('');
+}
+
+function label(v){ return v === 'yes' ? '有' : v === 'paid' ? '払' : '無'; }
+
+function cell(day, which, val, lock){
+  var td = document.createElement('td');
+  var b = document.createElement('button');
+  b.className = 'pill ' + val;
+  b.textContent = label(val);
+  if(lock === 'past'){
+    b.disabled = true;
+  } else {
+    b.onclick = function(){ tap(day, which, val, b, lock); };
+  }
+  td.appendChild(b);
+  return td;
+}
+
+function tap(day, which, val, btn, lock){
+  if(BUSY) return;
+
+  var want = (val === 'yes') ? 'no' : 'yes';
+  var mealName = (which === 'b' ? '朝食' : '夕食');
+  var dayName = Number(day.date.slice(5,7)) + '月' + Number(day.date.slice(8,10)) + '日';
+
+  if(lock === 'fixed'){
+    if(val === 'no'){
+      toast(dayName + 'の分はすでに受け付けています。事務所へご連絡ください。', 4200);
+      return;
+    }
+    if(want === 'no' && !window.__mealLocked){
+      var ok = confirm(dayName + 'の' + mealName + 'を「無し」にします。\n\n'
+                     + (day.early ? 'この日の分は、年末年始の締切を過ぎているため、\n' : 'この日の分は、すでにお食事の準備を進めているため、\n')
+                     + '「無し」にした場合でも料金がかかります。よろしいですか。');
+      if(!ok) return;
+    }
+  }
+
+  BUSY = true;
+  btn.disabled = true;
+  var before = btn.textContent;
+  btn.textContent = '…';
+
+  google.script.run.withSuccessHandler(function(res){
+    BUSY = false;
+    if(res && res.expired){ expired(); return; }
+    if(!res || !res.ok){ 
+      btn.disabled = false; btn.textContent = before;
+      toast((res && res.msg) || '変更できませんでした。', 4200);
+      return;
+    }
+    btn.disabled = false;
+    btn.className = 'pill ' + res.value;
+    btn.textContent = label(res.value);
+    btn.onclick = function(){ tap(day, which, res.value, btn, lock); };
+    toast(res.note || (dayName + 'の' + mealName + 'を「' + label(res.value) + '」にしました。'), res.note ? 5000 : 2600);
+  }).withFailureHandler(function(){
+    BUSY = false;
+    btn.disabled = false; btn.textContent = before;
+    toast('通信に失敗しました。もう一度お試しください。');
+  }).mealSetMine(TOKEN, day.date, which, want);
+}
+
+function expired(){
+  try{ sessionStorage.removeItem('mealToken'); }catch(e){}
+  alert('ログインの有効期限が切れました。もう一度ログインしてください。');
+  location.reload();
+}
+
+/* 画面を閉じずに戻ってきたとき用 */
+(function(){
+  var t = null;
+  try{ t = sessionStorage.getItem('mealToken'); }catch(e){}
+  if(t){
+    TOKEN = t;
+    google.script.run.withSuccessHandler(function(r){
+      if(r && r.ok){
+        $('loginView').classList.add('hide');
+        $('planView').classList.remove('hide');
+        render(r);
+      }
+    }).mealMyPlan(TOKEN, null);
+  }
+})();
+</script>
+</body>
+</html>

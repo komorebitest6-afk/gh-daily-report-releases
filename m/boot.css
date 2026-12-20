@@ -1,0 +1,46 @@
+/* 起動・ログイン画面 */
+#ghb{position:fixed;inset:0;z-index:100000;background:linear-gradient(150deg,#eef2f7,#dfe7f1);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:6vh 16px 40px;font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;color:#1e293b}
+#ghb .ghb-box{background:#fff;border-radius:18px;box-shadow:0 18px 50px rgba(15,23,42,.14);width:100%;max-width:440px;padding:26px 24px 22px}
+#ghb .ghb-logo{display:flex;gap:12px;align-items:center;margin-bottom:18px}
+#ghb .ghb-logo i{font-style:normal;width:46px;height:46px;border-radius:12px;background:#0f766e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700}
+#ghb .ghb-logo b{display:block;font-size:17px;letter-spacing:.02em}
+#ghb .ghb-logo span{display:block;font-size:12px;color:#64748b}
+#ghb h2{font-size:19px;margin:4px 0 14px}
+#ghb label{display:block;font-size:13px;font-weight:600;color:#334155;margin:12px 0 0}
+#ghb input[type=email],#ghb input[type=password],#ghb input[type=text],#ghb input:not([type]){display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:11px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;background:#fff}
+#ghb input:focus{outline:2px solid #0f766e33;border-color:#0f766e}
+#ghb button{display:block;width:100%;margin-top:14px;padding:12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:15px;font-weight:600;cursor:pointer}
+#ghb .ghb-primary{background:#0f766e;border-color:#0f766e;color:#fff}
+#ghb button:disabled{opacity:.6;cursor:wait}
+#ghb .ghb-links{display:flex;justify-content:space-between;gap:10px;margin-top:16px;font-size:13px;flex-wrap:wrap}
+#ghb .ghb-links a{color:#0f766e}
+#ghb .ghb-note{background:#f1f5f9;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.6;color:#334155}
+#ghb .ghb-warn{background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:11px 12px;font-size:13px;line-height:1.65;color:#7c2d12}
+#ghb .ghb-err{display:none;margin-top:12px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:10px;padding:9px 12px;font-size:13px}
+#ghb .ghb-check{display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:14px;line-height:1.5}
+#ghb .ghb-check input{margin-top:3px}
+#ghb fieldset.ghb-fp{border:1px solid #99f6e4;background:#f0fdfa;border-radius:12px;margin:16px 0 0;padding:6px 12px 12px}
+#ghb fieldset.ghb-fp legend{font-weight:700;color:#0f766e;font-size:14px;padding:0 4px}
+#ghb fieldset.ghb-fp p{font-size:12.5px;line-height:1.6;color:#334155;margin:4px 0 0}
+#ghb .ghb-code{margin:14px 0 4px;padding:16px;border:2px dashed #0f766e;border-radius:12px;font:700 21px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.06em;text-align:center;word-break:break-all}
+#ghb .ghb-spin{width:40px;height:40px;margin:10px auto 14px;border:4px solid #cbd5e1;border-top-color:#0f766e;border-radius:50%;animation:ghbspin .8s linear infinite}
+#ghb .ghb-center{text-align:center;color:#475569}
+@keyframes ghbspin{to{transform:rotate(360deg)}}
+/* 統合アプリ：左メニューの見出し・スマホの記録の中の切り替え・トップページの入口 */
+.gh-nav .gh-ngroup{font-size:11px;color:#7b869c;padding:12px 11px 3px;letter-spacing:.04em}
+.gh-subnav{display:flex;gap:6px;overflow-x:auto;padding:8px 12px 2px;background:var(--surface,#fff);border-bottom:1px solid var(--line,#e2e6ee)}
+.gh-subnav button{flex:none;width:auto;margin:0;padding:6px 13px;border-radius:999px;border:1px solid var(--line-2,#cbd3e4);background:#fff;font-size:13px}
+.gh-subnav button.on{background:var(--brand,#4f46e5);border-color:var(--brand,#4f46e5);color:#fff}
+@media(min-width:900px){.gh-subnav{display:none!important}}
+.gh-portal{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin:0 0 14px}
+.gh-portal .gh-pcard{display:flex;gap:12px;align-items:center;text-align:left;margin:0;padding:14px;border-radius:14px;border:1px solid var(--line,#e2e6ee);background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.gh-portal .gh-pcard:hover{border-color:var(--brand,#4f46e5)}
+.gh-portal .gh-pic{font-size:26px;width:44px;height:44px;border-radius:12px;background:var(--surface-2,#f6f7fb);display:flex;align-items:center;justify-content:center;flex:none}
+.gh-portal b{display:block;font-size:15px}
+.gh-portal em{font-style:normal;font-size:10.5px;background:#fef3c7;color:#92400e;border-radius:999px;padding:1px 7px;margin-left:6px}
+.gh-portal small{display:block;color:var(--ink-3,#8a93a6);font-size:12px;margin-top:2px}
+.bottom .gh-tbadge{position:relative;top:-2px;margin-left:2px}
+#ghb fieldset.ghb-adm{border-color:#c7d2fe;background:#eef2ff}#ghb fieldset.ghb-adm legend{color:#3730a3}
+
+#ghb .ghb-logo img.ghb-icon{width:46px;height:46px;border-radius:12px;display:block}
+#ghb .ghb-resident{display:block;width:100%;margin-top:16px;padding:12px;border-radius:12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;font-weight:700;font-size:15px;cursor:pointer}
