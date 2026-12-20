@@ -1,8 +1,8 @@
 {
- "version": "3.15.6",
+ "version": "3.15.7",
  "electron": "45.6.1",
- "asar": "app/app-3.15.6.asar",
- "asarSha256": "b70b138efeba19d055ed242e0d9c5cc3d554e789d6f4efb15f5bce00502e98ef",
- "notes": "記録者に宿直者も自動でチェックが入るように（日報の画面と業務日報Excel）",
+ "asar": "app/app-3.15.7.asar",
+ "asarSha256": "df25ba4b47e85e5e536bd299e3de44af15ef3fcd3dc8c65a0c093b3e229a60c4",
+ "notes": "ログイン画面から「利用者の方（お食事の申込）」を外し、お食事の申込を別のページ（shokuji.html）に分けました",
  "date": "2026-12-20"
 }

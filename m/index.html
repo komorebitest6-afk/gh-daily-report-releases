@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.15.6</title>
+  <title>GH DAILY REPORT v3.15.7</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -284,7 +284,7 @@ th:last-child,td:last-child{border-right:0}
         <div class="gh-ngroup"></div>
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.15.6<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.15.7<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -8786,7 +8786,7 @@ async function ghMealHub() {
     + '<div class="card"><h2>利用者さんのお食事の申込</h2>'
     + '<div class="ghu-btns"><button onclick="ghMealAccountsPage()">🔑 利用者さんのログイン（作る・止める）</button><button onclick="ghMealAsPick()">✍️ 利用者さんの代わりに申し込む</button>'
     + (ghIsAdmin() ? '<button onclick="ghOfficePage(\'meal\')">🗓 食事提供予定・食数確認表（事務）</button>' : '') + '</div>'
-    + '<div class="muted tiny" style="margin-top:8px">利用者さんは、ご自分のスマホで「利用者の方（お食事の申込）」からログインして、ご自分の分だけを申し込めます。締切は今までと同じです（朝食は当日5時、夕食は当日15時30分。翌日分を「無し」にすると「払」）。</div></div>');
+    + '<div class="muted tiny" style="margin-top:8px">利用者さんは、ご自分のスマホで「お食事の申込」のページ（<a href="https://komorebitest6-afk.github.io/gh-daily-report-releases/m/shokuji.html" target="_blank" rel="noopener">https://komorebitest6-afk.github.io/gh-daily-report-releases/m/shokuji.html</a>）を開いてログインし、ご自分の分だけを申し込めます。締切は今までと同じです（朝食は当日5時、夕食は当日15時30分。翌日分を「無し」にすると「払」）。</div></div>');
 }
 function ghMealAsPick() {
   var rs = ghMealResidents_();
@@ -8832,7 +8832,7 @@ async function ghMealAccountStop(uid, name) {
 function ghMealSlip_(name, loginId, pw) {
   var html = '<div class="card ghm-slip"><h2>お渡しする紙</h2><div class="notice">次の内容を利用者さんにお渡しください。パスワードはこの画面を閉じると、もう表示できません。</div>'
     + '<div class="ghm-paper"><div style="font-size:20px;font-weight:800">' + h(name) + ' 様　お食事の申込</div>'
-    + '<p>アプリを開いて「利用者の方（お食事の申込）はこちら」を押し、次の2つを入れてください。</p>'
+    + '<p>スマホで次のページを開き、次の2つを入れてください。ホーム画面に追加しておくと、次から1回で開けます。</p><div style="word-break:break-all">https://komorebitest6-afk.github.io/gh-daily-report-releases/m/shokuji.html</div>'
     + '<div>ログインID：<b style="font-size:24px;letter-spacing:.06em">' + h(loginId) + '</b></div><div>パスワード：<b style="font-size:24px;letter-spacing:.06em">' + h(pw) + '</b></div>'
     + '<p class="tiny">' + h(typeof ghMealS_ === 'function' ? GHMealRules.shortText(ghMealS_()) : '') + '</p></div>'
     + '<button onclick="window.print()">印刷する</button></div>';
@@ -9043,7 +9043,7 @@ ghMealHub = async function () {
     + '<div class="card"><h2>利用者さんのお食事の申込</h2>'
     + '<div class="ghu-btns"><button onclick="ghMealAccountsPage()">🔑 利用者さんのログイン（作る・止める）</button><button onclick="ghMealAsPick()">✍️ 利用者さんの代わりに申し込む</button>'
     + (ghIsAdmin() ? '<button onclick="ghOfficePage(\'meal\')">🗓 食事提供予定・食数確認表（事務）</button><button onclick="ghMealSettingsPage()">⚙ 食事の決まり（締切・業者）</button>' : '') + '</div>'
-    + '<div class="muted tiny" style="margin-top:8px">利用者さんは、ご自分のスマホで「利用者の方（お食事の申込）」からログインして、ご自分の分だけを申し込めます。' + h(GHMealRules.shortText(S)) + '</div></div>');
+    + '<div class="muted tiny" style="margin-top:8px">利用者さんは、ご自分のスマホで「お食事の申込」のページ（<a href="https://komorebitest6-afk.github.io/gh-daily-report-releases/m/shokuji.html" target="_blank" rel="noopener">https://komorebitest6-afk.github.io/gh-daily-report-releases/m/shokuji.html</a>）を開いてログインし、ご自分の分だけを申し込めます。' + h(GHMealRules.shortText(S)) + '</div></div>');
 };
 
 /* ---- 発注書（作る数の表）：明日から7日分 ---- */
