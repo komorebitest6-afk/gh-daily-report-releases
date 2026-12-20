@@ -1,8 +1,8 @@
 {
- "version": "3.15.9",
+ "version": "3.16.0",
  "electron": "45.6.1",
- "asar": "app/app-3.15.9.asar",
- "asarSha256": "d244384e475bea855da3bd458c7fbeb6a39fae16f61185454e43664a5cb31c2f",
- "notes": "アップデートの入れ方を直しました（入れても古いままになることがあった不具合）",
+ "asar": "app/app-3.16.0.asar",
+ "asarSha256": "dd415b864b15138f01b4e5720274550eb495c9fc5e41bfb995350fdcb4da00f3",
+ "notes": "販売元からのお知らせと「読むだけ」の表示に対応しました",
  "date": "2026-12-20"
 }
