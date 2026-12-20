@@ -1,0 +1,978 @@
+<!doctype html><meta charset="utf-8"><title>meal-server</title>
+<script>window.GH_HOST_NAME = 'GHMealHost';
+</script>
+<script>// ===== zip の読み書き（Word・Excel のファイルの中身を開いたり、まとめ直したりします） =====
+// Apps Script の Utilities.unzip / Utilities.zip の代わりです。その場で結果が要るので、同期で動きます。
+// ・読むとき：圧縮なし（STORE）と、ふつうの圧縮（DEFLATE）に対応します。
+// ・書くとき：ふつうの圧縮（DEFLATE）でまとめます（縮まないものは圧縮なし）。
+var GHZip = (function () {
+  // ---------- DEFLATE をほどく ----------
+  var LBASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+  var LEXT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+  var DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+  var DEXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+  var CLORD = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+  function tree(lengths, n) {
+    var counts = new Uint16Array(16), offs = new Uint16Array(16), syms = new Uint16Array(n), i;
+    for (i = 0; i < n; i++) counts[lengths[i]]++;
+    counts[0] = 0;
+    for (i = 1; i < 16; i++) offs[i] = offs[i - 1] + counts[i - 1];
+    for (i = 0; i < n; i++) if (lengths[i]) syms[offs[lengths[i]]++] = i;
+    return { counts: counts, syms: syms };
+  }
+  var FIXED_L, FIXED_D;
+  (function () {
+    var l = new Uint8Array(288), i;
+    for (i = 0; i < 144; i++) l[i] = 8; for (; i < 256; i++) l[i] = 9; for (; i < 280; i++) l[i] = 7; for (; i < 288; i++) l[i] = 8;
+    FIXED_L = tree(l, 288);
+    var d = new Uint8Array(30); for (i = 0; i < 30; i++) d[i] = 5;
+    FIXED_D = tree(d, 30);
+  })();
+  function inflateRaw(src, sizeHint) {
+    var pos = 0, bit = 0, bitcnt = 0;
+    var out = new Uint8Array(Math.max(sizeHint || 0, src.length * 4, 1024)), op = 0;
+    function need(n) { if (op + n <= out.length) return; var b = new Uint8Array(Math.max(out.length * 2, op + n)); b.set(out.subarray(0, op)); out = b; }
+    function bits(n) {
+      while (bitcnt < n) { if (pos >= src.length) throw new Error('zipの中身が途中で切れています'); bit |= src[pos++] << bitcnt; bitcnt += 8; }
+      var v = bit & ((1 << n) - 1); bit >>>= n; bitcnt -= n; return v;
+    }
+    function decode(t) {
+      var code = 0, first = 0, index = 0;
+      for (var len = 1; len < 16; len++) {
+        code |= bits(1); var c = t.counts[len];
+        if (code - c < first) return t.syms[index + (code - first)];
+        index += c; first += c; first <<= 1; code <<= 1;
+      }
+      throw new Error('zipの中身が読めません');
+    }
+    var last;
+    do {
+      last = bits(1); var type = bits(2);
+      if (type === 0) {
+        bit = 0; bitcnt = 0;
+        var len = src[pos] | (src[pos + 1] << 8); pos += 4;
+        need(len); out.set(src.subarray(pos, pos + len), op); op += len; pos += len;
+      } else if (type === 1 || type === 2) {
+        var lt, dt;
+        if (type === 1) { lt = FIXED_L; dt = FIXED_D; }
+        else {
+          var hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4, cl = new Uint8Array(19), i;
+          for (i = 0; i < hclen; i++) cl[CLORD[i]] = bits(3);
+          var ct = tree(cl, 19), lens = new Uint8Array(hlit + hdist);
+          for (i = 0; i < hlit + hdist;) {
+            var sym = decode(ct);
+            if (sym < 16) lens[i++] = sym;
+            else {
+              var prev = 0, rep;
+              if (sym === 16) { prev = lens[i - 1]; rep = 3 + bits(2); }
+              else if (sym === 17) rep = 3 + bits(3);
+              else rep = 11 + bits(7);
+              while (rep--) lens[i++] = prev;
+            }
+          }
+          lt = tree(lens.subarray(0, hlit), hlit); dt = tree(lens.subarray(hlit), hdist);
+        }
+        for (;;) {
+          var s = decode(lt);
+          if (s === 256) break;
+          if (s < 256) { need(1); out[op++] = s; continue; }
+          s -= 257;
+          var length = LBASE[s] + bits(LEXT[s]);
+          var ds = decode(dt), dist = DBASE[ds] + bits(DEXT[ds]);
+          need(length);
+          for (var k = 0; k < length; k++, op++) out[op] = out[op - dist];
+        }
+      } else throw new Error('zipの中身が読めません（種類' + type + '）');
+    } while (!last);
+    return out.subarray(0, op);
+  }
+
+  // ---------- DEFLATE で縮める（固定ハフマン＋重なり探し。速さ重視の簡単なもの） ----------
+  function rev(c, n) { var r = 0; for (var i = 0; i < n; i++) { r = (r << 1) | (c & 1); c >>= 1; } return r; }
+  function deflateRaw(src) {
+    var out = new Uint8Array(Math.max(1024, (src.length * 1.2 | 0) + 64)), op = 0, bb = 0, bc = 0;
+    function put(v, n) { bb |= v << bc; bc += n; while (bc >= 8) { if (op >= out.length) { var b = new Uint8Array(out.length * 2); b.set(out); out = b; } out[op++] = bb & 255; bb >>>= 8; bc -= 8; } }
+    function huff(code, n) { put(rev(code, n), n); }
+    function lit(c) { if (c < 144) huff(0x30 + c, 8); else huff(0x190 + c - 144, 9); }
+    function sym(c) { if (c < 280) huff(c - 256, 7); else huff(0xC0 + c - 280, 8); }
+    function len(l) { var i = 28; while (LBASE[i] > l) i--; sym(257 + i); if (LEXT[i]) put(l - LBASE[i], LEXT[i]); }
+    function dist(d) { var i = 29; while (DBASE[i] > d) i--; huff(i, 5); if (DEXT[i]) put(d - DBASE[i], DEXT[i]); }
+    put(1, 1); put(1, 2);
+    var head = new Int32Array(1 << 15).fill(-1), prev = new Int32Array(src.length), n = src.length;
+    var hash = function (i) { return ((src[i] << 10) ^ (src[i + 1] << 5) ^ src[i + 2]) & 0x7FFF; };
+    for (var i = 0; i < n;) {
+      var bestL = 0, bestD = 0;
+      if (i + 2 < n) {
+        var h = hash(i), j = head[h], tries = 32;
+        while (j >= 0 && i - j <= 32768 && tries--) {
+          if (src[j + bestL] === src[i + bestL]) {
+            var l = 0, mx = Math.min(258, n - i);
+            while (l < mx && src[j + l] === src[i + l]) l++;
+            if (l > bestL) { bestL = l; bestD = i - j; if (l === mx) break; }
+          }
+          j = prev[j];
+        }
+        prev[i] = head[h]; head[h] = i;
+      }
+      if (bestL >= 3) {
+        len(bestL); dist(bestD);
+        for (var k = 1; k < bestL; k++) { var p2 = i + k; if (p2 + 2 < n) { var h2 = hash(p2); prev[p2] = head[h2]; head[h2] = p2; } }
+        i += bestL;
+      } else { lit(src[i]); i++; }
+    }
+    sym(256);
+    if (bc > 0) put(0, 8 - bc);
+    return out.subarray(0, op);
+  }
+
+  // ---------- CRC32 ----------
+  var CRC = (function () { var t = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(u8) { var c = 0xFFFFFFFF; for (var i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+
+  // ---------- zip を開く ----------
+  function u16(b, p) { return b[p] | (b[p + 1] << 8); }
+  function u32(b, p) { return (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0; }
+  var dec = new TextDecoder(), enc = new TextEncoder();
+  function unzip(u8) {
+    var e = u8.length - 22;
+    while (e >= 0 && u32(u8, e) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('zip（Word・Excel）のファイルではありません');
+    var n = u16(u8, e + 10), p = u32(u8, e + 16), out = [];
+    for (var i = 0; i < n; i++) {
+      if (u32(u8, p) !== 0x02014b50) throw new Error('zipの目次が読めません');
+      var method = u16(u8, p + 10), csize = u32(u8, p + 20), usize = u32(u8, p + 24);
+      var nl = u16(u8, p + 28), xl = u16(u8, p + 30), cl = u16(u8, p + 32), lho = u32(u8, p + 42);
+      var name = dec.decode(u8.subarray(p + 46, p + 46 + nl));
+      p += 46 + nl + xl + cl;
+      if (/\/$/.test(name)) continue;
+      var d0 = lho + 30 + u16(u8, lho + 26) + u16(u8, lho + 28), raw = u8.subarray(d0, d0 + csize), data;
+      if (method === 0) data = raw.slice();
+      else if (method === 8) data = inflateRaw(raw, usize);
+      else throw new Error('この圧縮の種類には対応していません：' + method);
+      out.push({ name: name, data: data });
+    }
+    return out;
+  }
+
+  // ---------- zip にまとめる ----------
+  function dosTime(d) {
+    var t = new Date(d.getTime() + 9 * 3600000);   // 日本時間
+    return { time: (t.getUTCHours() << 11) | (t.getUTCMinutes() << 5) | (t.getUTCSeconds() >> 1),
+      date: ((t.getUTCFullYear() - 1980) << 9) | ((t.getUTCMonth() + 1) << 5) | t.getUTCDate() };
+  }
+  function zip(entries) {
+    var dt = dosTime(new Date()), locals = [], cents = [], off = 0;
+    entries.forEach(function (en) {
+      var nm = enc.encode(en.name), raw = en.data, crc = crc32(raw), method = 0, data = raw;
+      if (raw.length > 64) { var z = deflateRaw(raw); if (z.length < raw.length) { data = z; method = 8; } }
+      var h = new Uint8Array(30 + nm.length), v = new DataView(h.buffer);
+      v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, method, true);
+      v.setUint16(10, dt.time, true); v.setUint16(12, dt.date, true); v.setUint32(14, crc, true);
+      v.setUint32(18, data.length, true); v.setUint32(22, raw.length, true); v.setUint16(26, nm.length, true); v.setUint16(28, 0, true);
+      h.set(nm, 30);
+      var c = new Uint8Array(46 + nm.length), w = new DataView(c.buffer);
+      w.setUint32(0, 0x02014b50, true); w.setUint16(4, 20, true); w.setUint16(6, 20, true); w.setUint16(8, 0x0800, true); w.setUint16(10, method, true);
+      w.setUint16(12, dt.time, true); w.setUint16(14, dt.date, true); w.setUint32(16, crc, true);
+      w.setUint32(20, data.length, true); w.setUint32(24, raw.length, true); w.setUint16(28, nm.length, true);
+      w.setUint32(42, off, true); c.set(nm, 46);
+      locals.push(h, data); cents.push(c); off += h.length + data.length;
+    });
+    var csize = cents.reduce(function (s, c) { return s + c.length; }, 0);
+    var end = new Uint8Array(22), ev = new DataView(end.buffer);
+    ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, csize, true); ev.setUint32(16, off, true);
+    var all = locals.concat(cents, [end]), total = all.reduce(function (s, a) { return s + a.length; }, 0);
+    var out = new Uint8Array(total), q = 0;
+    all.forEach(function (a) { out.set(a, q); q += a.length; });
+    return out;
+  }
+  return { unzip: unzip, zip: zip, inflateRaw: inflateRaw, deflateRaw: deflateRaw, crc32: crc32 };
+})();
+
+</script>
+<script>// ===== 旧GH OFFICE（Apps Script）のサーバー側コードを、アプリの中で動かすための置きかえ（先に読み込む） =====
+// Google のサービス（スプレッドシート・ドライブ・メールなど）の代わりを用意します。
+// データは親画面（GHOfficeHost）が持っていて、管理者用の鍵で暗号化してクラウドに保存します。
+var H = parent[window.GH_HOST_NAME || 'GHOfficeHost'];
+var globalThis_ = this;
+
+var PropertiesService = { getScriptProperties: function () {
+  return {
+    getProperty: function (k) { var p = H.props(); return Object.prototype.hasOwnProperty.call(p, k) ? p[k] : null; },
+    setProperty: function (k, v) { H.setProp(k, String(v)); return this; },
+    deleteProperty: function (k) { H.setProp(k, null); return this; },
+    getProperties: function () { return Object.assign({}, H.props()); },
+    setProperties: function (o) { Object.keys(o || {}).forEach(function (k) { H.setProp(k, String(o[k])); }); return this; }
+  };
+} };
+var LockService = { getScriptLock: function () { return { waitLock: function () {}, tryLock: function () { return true; }, releaseLock: function () {} }; } };
+var CacheService = { getScriptCache: function () {
+  var m = H.cache;
+  return { get: function (k) { return m[k] === undefined ? null : m[k]; }, put: function (k, v) { m[k] = v; }, remove: function (k) { delete m[k]; } };
+} };
+var Session = { getActiveUser: function () { return { getEmail: function () { return H.email(); } }; },
+  getEffectiveUser: function () { return { getEmail: function () { return H.email(); } }; } };
+var MimeType = { PDF: 'application/pdf', HTML: 'text/html', PLAIN_TEXT: 'text/plain', ZIP: 'application/zip', MICROSOFT_EXCEL: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', MICROSOFT_WORD: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+function ghUnsupported_(what) { throw new Error(what + 'は、この版ではまだ使えません。'); }
+var GmailApp = { sendEmail: function () { ghUnsupported_('メールでの送信'); } };
+var MailApp = GmailApp;
+var UrlFetchApp = { fetch: function () { ghUnsupported_('外部とのやり取り（Googleドライブ・Excel変換など）'); } };
+var ScriptApp = { getOAuthToken: function () { ghUnsupported_('Googleとの連携'); }, getProjectTriggers: function () { return []; }, newTrigger: function () { ghUnsupported_('自動実行の設定'); }, deleteTrigger: function () {} };
+var SpreadsheetApp = { openById: function () { ghUnsupported_('スプレッドシートの読み書き'); }, create: function () { ghUnsupported_('スプレッドシートの作成'); }, flush: function () {}, BorderStyle: {} };
+// ドライブの代わり：ひな型（アプリに入れてあるもの・クラウドに預けたもの）だけを名前で探せます。
+function ghTplBytes_(name) {
+  try { if (H && typeof H.findFile === 'function') { var b = H.findFile(name); if (b) return b; } } catch (e) {}
+  var t = (window.GH_TPL_ || {})[name];
+  return t ? ghB64ToU8_(t) : null;
+}
+function ghIter_(list) { var i = 0; return { hasNext: function () { return i < list.length; }, next: function () { return list[i++]; } }; }
+function ghShimFolder_(name) {
+  return { getName: function () { return name || 'この端末'; }, getId: function () { return ''; }, getUrl: function () { return ''; },
+    getFilesByName: function () { return ghIter_([]); }, getFoldersByName: function () { return ghIter_([]); },
+    createFolder: function (n) { return ghShimFolder_(n); }, isTrashed: function () { return false; },
+    createFile: function (b) { return ghShimFile_(b.getName(), b.__u8()); } };
+}
+function ghShimFile_(name, bytes) {
+  return { getId: function () { return 'tpl:' + name; }, getName: function () { return name; }, getUrl: function () { return ''; },
+    getBlob: function () { return ghBlob_(bytes, MimeType.MICROSOFT_EXCEL, name); },
+    getParents: function () { return ghIter_([ghShimFolder_('ひな型')]); },
+    isTrashed: function () { return false; }, setTrashed: function () { return this; },
+    setName: function (n) { if (typeof ghOnRename_ === 'function') ghOnRename_(name, n, bytes); name = n; return this; },
+    getMimeType: function () { return MimeType.MICROSOFT_EXCEL; } };
+}
+var DriveApp = (function () {
+  return { getFolderById: function () { ghUnsupported_('Googleドライブ'); },
+    getFoldersByName: function () { return ghIter_([]); },
+    getFilesByName: function (n) { var b = ghTplBytes_(n); return ghIter_(b ? [ghShimFile_(n, b)] : []); },
+    getRootFolder: function () { return ghShimFolder_(''); },
+    createFolder: function (n) { return ghShimFolder_(n); }, getFileById: function () { ghUnsupported_('Googleドライブのファイル'); } };
+})();
+var HtmlService = { createHtmlOutput: function (h) { return { getContent: function () { return String(h); }, setTitle: function () { return this; }, addMetaTag: function () { return this; } }; }, createHtmlOutputFromFile: function () { ghUnsupported_('画面の読み込み'); } };
+
+// ---------- 文字・日付など ----------
+function ghUtf8_(s) { return Array.prototype.slice.call(new TextEncoder().encode(String(s))).map(function (b) { return b > 127 ? b - 256 : b; }); }
+function ghU8_(a) { if (a instanceof Uint8Array) return a; if (typeof a === 'string') return new TextEncoder().encode(a); return Uint8Array.from((a || []).map(function (b) { return b < 0 ? b + 256 : b; })); }
+function ghFromBytes_(a) { return new TextDecoder().decode(ghU8_(a)); }
+function ghB64ToU8_(s) { var bin = atob(String(s)), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function ghSigned_(u8) { var a = new Array(u8.length); for (var i = 0; i < u8.length; i++) a[i] = u8[i] > 127 ? u8[i] - 256 : u8[i]; return a; }
+function ghBlob_(data, mime, name) {
+  var b = { __data: data, __mime: mime || 'application/octet-stream', __name: name || '', __html: null,
+    getName: function () { return this.__name; }, setName: function (n) { this.__name = String(n || ''); return this; },
+    getContentType: function () { return this.__mime; }, setContentType: function (m) { this.__mime = m; return this; },
+    __u8: function () { return ghU8_(this.__data); },
+    getDataAsString: function () { return typeof this.__data === 'string' ? this.__data : ghFromBytes_(this.__data); },
+    getBytes: function () {
+      if (this.__html !== null) throw new Error('PDFは画面の側で作ります');
+      if (this.__data instanceof Uint8Array) return ghSigned_(this.__data);
+      return typeof this.__data === 'string' ? ghUtf8_(this.__data) : (this.__data || []);
+    },
+    copyBlob: function () { var c = ghBlob_(this.__data, this.__mime, this.__name); c.__html = this.__html; return c; },
+    getAs: function (m) {
+      if (m === MimeType.PDF || m === 'application/pdf') {
+        var c = ghBlob_('', 'application/pdf', this.__name);
+        c.__html = (this.__html !== null) ? this.__html : this.getDataAsString();
+        return c;
+      }
+      return this.copyBlob().setContentType(m);
+    }
+  };
+  return b;
+}
+var Utilities = {
+  formatDate: function (d, tz, fmt) {
+    d = new Date(d);
+    var p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(d);
+    var g = {}; p.forEach(function (x) { g[x.type] = x.value; });
+    var wd = { Sun: '日', Mon: '月', Tue: '火', Wed: '水', Thu: '木', Fri: '金', Sat: '土' }[g.weekday];
+    var map = { yyyy: g.year, yy: g.year.slice(2), MM: g.month, M: String(Number(g.month)), dd: g.day, d: String(Number(g.day)), HH: g.hour, H: String(Number(g.hour)), mm: g.minute, m: String(Number(g.minute)), ss: g.second, s: String(Number(g.second)), E: wd, EEE: wd };
+    return String(fmt).replace(/yyyy|yy|MM|M|dd|d|HH|H|mm|m|ss|s|EEE|E|'[^']*'/g, function (t) { return t.charAt(0) === "'" ? t.slice(1, -1) : map[t]; });
+  },
+  getUuid: function () { return (crypto.randomUUID ? crypto.randomUUID() : 'u' + Date.now() + Math.random()); },
+  sleep: function () {},
+  newBlob: function (data, mime, name) { return ghBlob_(data, mime, name); },
+  base64Encode: function (x) {
+    var bytes = (x && typeof x.__u8 === 'function') ? x.__u8() : ghU8_(x);
+    var s = ''; for (var i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s);
+  },
+  base64Decode: function (s) { var bin = atob(String(s)); var a = []; for (var i = 0; i < bin.length; i++) { var b = bin.charCodeAt(i); a.push(b > 127 ? b - 256 : b); } return a; },
+  zip: function (blobs, name) {
+    var u = GHZip.zip((blobs || []).map(function (b) { return { name: b.getName(), data: b.__u8() }; }));
+    return ghBlob_(u, MimeType.ZIP, name || 'archive.zip');
+  },
+  unzip: function (blob) {
+    return GHZip.unzip(blob.__u8()).map(function (e) { return ghBlob_(e.data, 'application/octet-stream', e.name); });
+  },
+  DigestAlgorithm: { SHA_256: 'SHA_256' },
+  computeDigest: function (alg, value) { if (alg !== 'SHA_256') ghUnsupported_('この種類のハッシュ計算'); return ghSha256_(typeof value === 'string' ? new TextEncoder().encode(value) : Uint8Array.from((value || []).map(function (b) { return b < 0 ? b + 256 : b; }))); },
+  base64EncodeWebSafe: function (x) { return Utilities.base64Encode(x).replace(/\+/g, '-').replace(/\//g, '_'); },
+  base64DecodeWebSafe: function (s) { return Utilities.base64Decode(String(s).replace(/-/g, '+').replace(/_/g, '/')); }
+};
+var Logger = { log: function () { try { console.log.apply(console, arguments); } catch (e) {} } };
+
+// SHA-256（その場で結果が要るので、ブラウザの非同期の仕組みではなく、ここで計算します）。結果は Apps Script と同じ符号付きバイトの配列。
+function ghSha256_(bytes) {
+  var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  var H0 = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  var l = bytes.length, n = ((l + 9 + 63) >> 6) << 6, m = new Uint8Array(n); m.set(bytes); m[l] = 0x80;
+  var bits = l * 8; for (var i = 0; i < 8; i++) m[n - 1 - i] = (bits / Math.pow(2, 8 * i)) & 0xff;
+  var w = new Uint32Array(64), r = function (x, c) { return (x >>> c) | (x << (32 - c)); };
+  for (var o = 0; o < n; o += 64) {
+    for (var t = 0; t < 16; t++) w[t] = (m[o + 4 * t] << 24) | (m[o + 4 * t + 1] << 16) | (m[o + 4 * t + 2] << 8) | m[o + 4 * t + 3];
+    for (t = 16; t < 64; t++) { var s0 = r(w[t - 15], 7) ^ r(w[t - 15], 18) ^ (w[t - 15] >>> 3), s1 = r(w[t - 2], 17) ^ r(w[t - 2], 19) ^ (w[t - 2] >>> 10); w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0; }
+    var a = H0[0], b = H0[1], c = H0[2], d = H0[3], e = H0[4], f = H0[5], g = H0[6], h = H0[7];
+    for (t = 0; t < 64; t++) {
+      var S1 = r(e, 6) ^ r(e, 11) ^ r(e, 25), ch = (e & f) ^ (~e & g), t1 = (h + S1 + ch + K[t] + w[t]) | 0;
+      var S0 = r(a, 2) ^ r(a, 13) ^ r(a, 22), mj = (a & b) ^ (a & c) ^ (b & c), t2 = (S0 + mj) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H0[0] = (H0[0] + a) | 0; H0[1] = (H0[1] + b) | 0; H0[2] = (H0[2] + c) | 0; H0[3] = (H0[3] + d) | 0; H0[4] = (H0[4] + e) | 0; H0[5] = (H0[5] + f) | 0; H0[6] = (H0[6] + g) | 0; H0[7] = (H0[7] + h) | 0;
+  }
+  var out = []; H0.forEach(function (v) { for (var i = 3; i >= 0; i--) { var b = (v >>> (8 * i)) & 0xff; out.push(b > 127 ? b - 256 : b); } });
+  return out;
+}
+
+</script>
+<script>/* =========================================================
+   こもれび 食事申込  —  利用者用アプリ（独立プロジェクト）
+   ---------------------------------------------------------
+   GH OFFICE とは別のスクリプトです。
+   見えるのは食事の予定だけ。利用者情報も支払いも帳票も
+   このアプリからは一切さわれません。
+
+   データは GH OFFICE と同じスプレッドシートの
+   _GH_OFFICE_DATA（mealPlan）に読み書きします。
+   職員の画面にも、11:45の業者への自動連絡にも、
+   そのまま反映されます。
+
+   【 締切のルール 】
+     当日以前   … 変更できない
+     当日の締切 … 朝食は朝5時、夕食は15時30分まで（過ぎたら変更できない）
+     「払」→「有」… 夕食はその日の朝7時、朝食は前日の16時まで（ご飯を炊くセットの時刻）
+     翌日       … 「無し」にすると「払（支払い有り）」になる
+                   業者への連絡が済んでいて配食は届くため
+     翌々日以降 … 自由に 有／無 を切り替えられる
+
+   【 画面 】
+     …/exec            利用者のログイン画面
+     …/exec?admin=1    職員のアカウント管理画面（パスワードが必要）
+
+   【 準備 】
+     スクリプトプロパティ MEAL_ADMIN_PASS に職員用のパスワード。
+     デプロイは「ウェブアプリ／実行：自分／アクセス：全員」。
+   ========================================================= */
+
+var CONFIG = {
+  SS_ID : '1S_tly9wm7Tq0M9fJz1Ri_wjoo-x_JMoh1V8jni402tM',
+  AI    : '_GH_AI_DATA',
+  OFFICE: '_GH_OFFICE_DATA'
+};
+
+
+/* ===== 画面の振り分け ===== */
+
+function doGet(e) {
+  var admin = (e && e.parameter && e.parameter.admin) ? true : false;
+  if (admin) {
+    return HtmlService.createHtmlOutputFromFile('MealAdmin')
+      .setTitle('食事アプリ アカウント管理')
+      .addMetaTag('viewport', 'width=device-width,initial-scale=1');
+  }
+  return HtmlService.createHtmlOutputFromFile('MealUser')
+    .setTitle('お食事の申込')
+    .addMetaTag('viewport', 'width=device-width,initial-scale=1');
+}
+
+
+/* ===== スプレッドシートの読み書き（GH OFFICE と同じ形式） ===== */
+
+function readJson_(name) {
+  var s = SpreadsheetApp.openById(CONFIG.SS_ID).getSheetByName(name);
+  if (!s || s.getLastRow() < 2) return {};
+  var v = s.getRange(2, 1, s.getLastRow() - 1, 2).getValues()
+    .filter(function (r) { return r[1] !== ''; })
+    .sort(function (a, b) { return Number(a[0]) - Number(b[0]); })
+    .map(function (r) { return String(r[1]); })
+    .join('');
+  return v ? JSON.parse(v) : {};
+}
+
+function writeJsonNoLock_(name, obj) {
+  var ss = SpreadsheetApp.openById(CONFIG.SS_ID);
+  var s = ss.getSheetByName(name) || ss.insertSheet(name);
+  var j = JSON.stringify(obj), rows = [];
+  /* 区切りの先頭が = + - @ ' だと、シートが数式と勘違いして
+     #ERROR! に化けるため、区切り位置を少しずらします。 */
+  var i = 0;
+  while (i < j.length) {
+    var e = Math.min(i + 45000, j.length);
+    while (e < j.length && /[=+\-@']/.test(j.charAt(e))) e--;
+    if (e <= i) e = Math.min(i + 45000, j.length);
+    rows.push([rows.length + 1, j.slice(i, e), new Date()]);
+    i = e;
+  }
+  s.clearContents();
+  s.getRange('B:B').setNumberFormat('@');
+  s.getRange(1, 1, 1, 3).setValues([['chunk_no', 'json_chunk', 'updated_at']]);
+  if (rows.length) s.getRange(2, 1, rows.length, 3).setValues(rows);
+  SpreadsheetApp.flush();
+  if (rows.length) {
+    var back = s.getRange(2, 2, rows.length, 1).getValues().map(function (r) { return String(r[0]); }).join('');
+    if (back !== j) throw new Error('データの保存確認に失敗しました（' + name + '）');
+  }
+  s.hideSheet();
+}
+
+function writeJson_(name, obj) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { crossLock_(function () { writeJsonNoLock_(name, obj); }); } finally { lock.releaseLock(); }
+}
+
+/* 読み込んでから書き込むまでの間に、職員や他の利用者が保存すると、
+   その変更が消えてしまいます。mutateJson_() はロックの中で
+   「最新を読む→直す→書く」をまとめて行うので、他の人の変更を消しません。 */
+/* ===== アプリをまたいだ順番待ち =====
+   _GH_OFFICE_DATA は GH OFFICE と食事申込の両方が書き込みます。
+   アプリごとのロックだけでは、ほぼ同時に保存したとき片方の変更が消えるので、
+   スプレッドシートの _GH_LOCK シートを使って、どちらか一方ずつ書き込むようにします。
+   （GH OFFICE 側にも同じしくみが入っています） */
+function crossLock_(fn) {
+  var ss = SpreadsheetApp.openById(CONFIG.SS_ID);
+  var sh = ss.getSheetByName('_GH_LOCK');
+  if (!sh) { try { sh = ss.insertSheet('_GH_LOCK'); sh.hideSheet(); } catch (e) { sh = ss.getSheetByName('_GH_LOCK'); } }
+  var cell = sh.getRange('A1');
+  var me = Utilities.getUuid(), end = Date.now() + 30000, got = false;
+  while (Date.now() < end) {
+    var v = String(cell.getValue() || ''), exp = Number(v.split('|')[1] || 0);
+    if (!v || exp < Date.now()) {
+      cell.setValue(me + '|' + (Date.now() + 20000));
+      SpreadsheetApp.flush();
+      Utilities.sleep(200);
+      if (String(cell.getValue() || '').split('|')[0] === me) { got = true; break; }
+    }
+    Utilities.sleep(250 + Math.floor(Math.random() * 250));
+  }
+  if (!got) throw new Error('ほかの保存が終わるのを待ちましたが混み合っています。少し待ってからやり直してください。');
+  try {
+    return fn();
+  } finally {
+    try { if (String(cell.getValue() || '').split('|')[0] === me) { cell.setValue(''); SpreadsheetApp.flush(); } } catch (e) {}
+  }
+}
+
+function mutateJson_(name, fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    return crossLock_(function () {
+      var o = readJson_(name) || {};
+      var r = fn(o);
+      o.updatedAt = new Date().toISOString();
+      writeJsonNoLock_(name, o);
+      return r === undefined ? true : r;
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function residents_() {
+  var a = readJson_(CONFIG.AI);
+  var src = a.residents || [];
+  var ar = Array.isArray(src) ? src : Object.keys(src).map(function (k) {
+    return Object.assign({ id: k }, src[k]);
+  });
+  return ar.map(function (r, i) {
+    return {
+      id: String(r.id || ('r' + (i + 1))),
+      name: r.name || '名称未設定',
+      meals: r.meals,
+      deleted: !!r.deleted
+    };
+  });
+}
+
+/* 記録が無い日は「有」。GH OFFICE と同じ判定。 */
+function mealValue_(plan, date, rid, which) {
+  var rec = (plan || {})[date + '_' + rid] || {};
+  var v = rec[which];
+  return (v === 'paid' || v === 'no') ? v : 'yes';
+}
+
+
+/* ===== 日付（日本時間で固定） ===== */
+
+function mealToday_() {
+  return Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+}
+
+function mealNowHM_() {
+  return Utilities.formatDate(new Date(), 'Asia/Tokyo', 'HH:mm');
+}
+
+function mealShift_(days) {
+  var t = new Date();
+  t.setDate(t.getDate() + days);
+  return Utilities.formatDate(t, 'Asia/Tokyo', 'yyyy-MM-dd');
+}
+
+
+/* ===== 締切を早める期間（年末年始など） =====
+   from〜to の日の分は、until の日までに決めてもらいます。
+   until を過ぎると、翌日分と同じ扱い（「無し」にすると「払」、「無」から戻すのは事務所へ）になります。
+   来年以降も、ここに1行足せば使えます。 */
+var MEAL_EARLY_ = [
+  { from: '2026-12-26', to: '2027-01-04', until: '2026-12-23', label: '年末年始' }
+];
+
+function mealEarly_(date) {
+  for (var i = 0; i < MEAL_EARLY_.length; i++) {
+    var p = MEAL_EARLY_[i];
+    if (date >= p.from && date <= p.to) return p;
+  }
+  return null;
+}
+
+function mealMD_(s) { return Number(s.slice(5, 7)) + '月' + Number(s.slice(8, 10)) + '日'; }
+
+/* 締切を早める期間の日で、締切日を過ぎていれば true */
+function mealEarlyClosed_(date) {
+  var p = mealEarly_(date);
+  return !!(p && mealToday_() > p.until);
+}
+
+
+/* ===== ログイン ===== */
+
+function accounts_() {
+  var o = readJson_(CONFIG.OFFICE);
+  return o.mealAccounts || {};
+}
+
+function mealLogin(loginId, password) {
+  var id = String(loginId || '').trim();
+  var pw = String(password || '');
+  var a = accounts_()[id];
+
+  if (!a || a.disabled || String(a.password) !== pw) {
+    Utilities.sleep(700);
+    return { ok: false, msg: 'IDまたはパスワードが違います。' };
+  }
+
+  var token = Utilities.getUuid().replace(/-/g, '');
+  CacheService.getScriptCache().put('mealsess_' + token, id, 21600);
+  return { ok: true, token: token, name: a.name || '' };
+}
+
+function session_(token) {
+  var id = CacheService.getScriptCache().get('mealsess_' + String(token || ''));
+  if (!id) return null;
+  var a = accounts_()[id];
+  if (!a || a.disabled) return null;
+  return { loginId: id, acc: a };
+}
+
+function mealLogout(token) {
+  CacheService.getScriptCache().remove('mealsess_' + String(token || ''));
+  return { ok: true };
+}
+
+
+/* ===== 利用者：自分の予定を見る ===== */
+
+function mealMyPlan(token, ym) {
+  var s = session_(token);
+  if (!s) return { ok: false, expired: true };
+
+  var month = /^\d{4}-\d{2}$/.test(String(ym || '')) ? String(ym) : mealToday_().slice(0, 7);
+  var plan = (readJson_(CONFIG.OFFICE) || {}).mealPlan || {};
+  var rid = s.acc.residentId;
+
+  var me = null;
+  residents_().forEach(function (r) { if (r.id === rid) me = r; });
+
+  var today = mealToday_();
+  var tomo = mealShift_(1);
+  var hm = mealNowHM_();
+  var y = Number(month.slice(0, 4));
+  var m = Number(month.slice(5, 7));
+  var last = new Date(y, m, 0).getDate();
+  var wk = ['日', '月', '火', '水', '木', '金', '土'];
+  var days = [];
+
+  for (var i = 1; i <= last; i++) {
+    var date = month + '-' + ('0' + i).slice(-2);
+    days.push({
+      date: date,
+      d: i,
+      w: wk[new Date(y, m - 1, i).getDay()],
+      b: mealValue_(plan, date, rid, 'b'),
+      e: mealValue_(plan, date, rid, 'd'),
+      lockB: (date < today) ? 'past'
+           : (date === today) ? (hm >= '05:00' ? 'past' : 'fixed')
+           : (date === tomo || mealEarlyClosed_(date)) ? 'fixed' : 'open',
+      lockD: (date < today) ? 'past'
+           : (date === today) ? (hm >= '15:30' ? 'past' : 'fixed')
+           : (date === tomo || mealEarlyClosed_(date)) ? 'fixed' : 'open',
+      early: !!mealEarly_(date)
+    });
+  }
+
+  return {
+    ok: true,
+    name: (me && me.name) || s.acc.name || '',
+    ym: month, today: today, tomorrow: tomo, days: days,
+    early: MEAL_EARLY_.filter(function (p) { return p.to >= today; })
+  };
+}
+
+
+/* ===== 利用者：自分の予定を変える ===== */
+
+function mealSetMine(token, date, which, value) {
+  var s = session_(token);
+  if (!s) return { ok: false, expired: true };
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return { ok: false, msg: '日付が正しくありません。' };
+  if (which !== 'b' && which !== 'd') return { ok: false, msg: '区分が正しくありません。' };
+  if (value !== 'yes' && value !== 'no') return { ok: false, msg: '指定が正しくありません。' };
+
+  var today = mealToday_();
+  var tomo = mealShift_(1);
+
+  if (date < today) {
+    return { ok: false, msg: '過ぎた日の分は変更できません。事務所へご連絡ください。' };
+  }
+
+  if (date === today) {
+    var hm = mealNowHM_();
+    if (which === 'b' && hm >= '05:00') {
+      return { ok: false, msg: '本日の朝食は5時を過ぎたため変更できません。事務所へご連絡ください。' };
+    }
+    if (which === 'd' && hm >= '15:30') {
+      return { ok: false, msg: '本日の夕食は15時30分を過ぎたため変更できません。事務所へご連絡ください。' };
+    }
+  }
+
+  var rid = s.acc.residentId;
+  var key = date + '_' + rid;
+
+  return mutateJson_(CONFIG.OFFICE, function (o) {
+    o.mealPlan = o.mealPlan || {};
+    var rec = o.mealPlan[key] || {};
+    var cur = (rec[which] === 'paid' || rec[which] === 'no') ? rec[which] : 'yes';
+    var next = value;
+    var note = '';
+
+    // 「払」から「有」に戻せるのは、ご飯を炊くセットの前まで。
+    //   夕食 … その日の朝7時のセットまで　／　朝食 … 前の日の夕方16時のセットまで
+    if (cur === 'paid' && value === 'yes') {
+      var nowHM = mealNowHM_();
+      var riceLate = (which === 'd') ? (date === today && nowHM >= '07:00')
+                                     : (date === today || (date === tomo && nowHM >= '16:00'));
+      if (riceLate) {
+        return { ok: false, msg: 'ご飯の準備（' + (which === 'd' ? 'この日の朝7時' : '前日の夕方16時') + '）が済んでいるため、「有」には戻せません。事務所へご連絡ください。' };
+      }
+    }
+
+    var earlyClosed = mealEarlyClosed_(date);
+    if (date === today || date === tomo || earlyClosed) {
+      if (cur === 'no') {
+        return { ok: false, msg: 'この日の分はすでに「無し」で受け付けています。戻したい場合は事務所へご連絡ください。' };
+      }
+      if (value === 'no') {
+        next = 'paid';
+        note = (earlyClosed && date !== today && date !== tomo)
+          ? '年末年始の分は締切（' + mealMD_(mealEarly_(date).until) + '）を過ぎているため、「無し」にした場合でも料金がかかります。'
+          : 'この日の分はすでにお食事の準備を進めているため、「無し」にした場合でも料金がかかります。';
+      } else {
+        next = 'yes';
+      }
+    }
+
+    if (next === 'yes') delete rec[which]; else rec[which] = next;
+    if (rec.b || rec.d) o.mealPlan[key] = rec; else delete o.mealPlan[key];
+
+    var log = o.mealLog || [];
+    log.push({
+      at: new Date().toISOString(), by: s.loginId, rid: rid,
+      date: date, which: which, from: cur, to: next
+    });
+    o.mealLog = log.slice(-500);
+
+    return { ok: true, value: next, note: note };
+  });
+}
+
+
+/* ===== 職員：アカウント管理 ===== */
+
+function mealAdminLogin(pass) {
+  var want = PropertiesService.getScriptProperties().getProperty('MEAL_ADMIN_PASS');
+  if (!want) return { ok: false, msg: 'スクリプトプロパティ MEAL_ADMIN_PASS が未設定です。' };
+  if (String(pass || '') !== String(want)) {
+    Utilities.sleep(700);
+    return { ok: false, msg: 'パスワードが違います。' };
+  }
+  var token = Utilities.getUuid().replace(/-/g, '');
+  CacheService.getScriptCache().put('mealadm_' + token, '1', 21600);
+  return { ok: true, token: token };
+}
+
+function adminOk_(token) {
+  return !!CacheService.getScriptCache().get('mealadm_' + String(token || ''));
+}
+
+function mealAdminList(token) {
+  if (!adminOk_(token)) return { ok: false, expired: true };
+
+  var accs = accounts_();
+  var rows = Object.keys(accs).sort().map(function (id) {
+    var a = accs[id];
+    return {
+      loginId: id, password: a.password, residentId: a.residentId,
+      name: a.name || '', disabled: !!a.disabled
+    };
+  });
+
+  var residents = residents_()
+    .filter(function (r) { return !r.deleted; })
+    .map(function (r) { return { id: r.id, name: r.name, meals: r.meals !== false }; });
+
+  var log = ((readJson_(CONFIG.OFFICE) || {}).mealLog || []).slice(-40).reverse();
+
+  return { ok: true, rows: rows, residents: residents, log: log, url: ScriptApp.getService().getUrl() };
+}
+
+function mealAdminSave(token, row) {
+  if (!adminOk_(token)) return { ok: false, expired: true };
+
+  var id = String((row && row.loginId) || '').trim();
+  if (!/^[A-Za-z0-9_-]{3,32}$/.test(id)) {
+    return { ok: false, msg: 'IDは半角英数字とハイフン、アンダーバーで3〜32文字にしてください。' };
+  }
+  var pw = String((row && row.password) || '');
+  if (pw.length < 4) return { ok: false, msg: 'パスワードは4文字以上にしてください。' };
+  var rid = String((row && row.residentId) || '');
+  if (!rid) return { ok: false, msg: '利用者を選んでください。' };
+
+  return mutateJson_(CONFIG.OFFICE, function (o) {
+    o.mealAccounts = o.mealAccounts || {};
+
+    var dup = '';
+    Object.keys(o.mealAccounts).forEach(function (k) {
+      if (k !== id && o.mealAccounts[k].residentId === rid) dup = k;
+    });
+    if (dup) return { ok: false, msg: 'この利用者にはすでにID「' + dup + '」があります。' };
+
+    var oldId = String((row && row.oldLoginId) || '');
+    if (oldId && oldId !== id) delete o.mealAccounts[oldId];
+
+    o.mealAccounts[id] = {
+      password: pw,
+      residentId: rid,
+      name: String((row && row.name) || ''),
+      disabled: !!(row && row.disabled),
+      updatedAt: new Date().toISOString()
+    };
+    return { ok: true };
+  });
+}
+
+function mealAdminDelete(token, loginId) {
+  if (!adminOk_(token)) return { ok: false, expired: true };
+  return mutateJson_(CONFIG.OFFICE, function (o) {
+    o.mealAccounts = o.mealAccounts || {};
+    delete o.mealAccounts[String(loginId || '')];
+    return { ok: true };
+  });
+}
+
+/* 紛らわしい文字を含まないパスワードを作る */
+function mealMakePassword() {
+  var src = 'abcdefghijkmnpqrstuvwxyz23456789';   // l, o, 0, 1 は除外
+  var s = '';
+  for (var i = 0; i < 8; i++) s += src.charAt(Math.floor(Math.random() * src.length));
+  return s;
+}
+
+/* 初回の権限承認用。一度だけ実行してください。 */
+function setup() {
+  var n = residents_().length;
+  return '接続できました。利用者 ' + n + ' 名を確認。';
+}
+
+
+</script>
+<script>/* ===== 食事の決まり（締切など）：事業所ごとに「食事」→「食事の決まり」で変えられます =====
+   締切は「その食事の日の N日前の HH:MM」で表します（0日前＝当日）。
+   ・lock   … 利用者さんが変えられなくなる時刻（これを過ぎたら事務所へ連絡）
+   ・free   … これより前に「無し」にすれば料金がかからない時刻
+   ・revive … 「払」から「有」に戻せる時刻（ご飯の準備など）
+   ・vendor … 業者へ数を確定する時刻（これより後に数が変わったら、業者へ直接連絡が必要）
+   afterFree … free を過ぎて「無し」にしたとき：'paid'＝料金がかかる（払）／'locked'＝変えられない */
+var GHMealRules = (function () {
+  var DEF = {
+    mode: 'vendor',                       // vendor＝業者に頼む／self＝自分たちで作る
+    vendorName: '', vendorMail: '', vendorTel: '',
+    send: { page: true, print: true, mail: false },
+    price: { b: 0, d: 0 },                // 業者へ払う1食の値段（明細用）
+    afterFree: 'paid',
+    rules: {
+      b: { lock: { d: 0, t: '05:00' }, free: { d: 1, t: '00:00' }, revive: { d: 1, t: '16:00' }, vendor: { d: 1, t: '12:00' } },
+      d: { lock: { d: 0, t: '15:30' }, free: { d: 1, t: '00:00' }, revive: { d: 0, t: '07:00' }, vendor: { d: 1, t: '12:00' } }
+    },
+    early: []                             // [{from,to,until,label}]：年末年始などで締切を早める期間
+  };
+  var NAME = { b: '朝食', d: '夕食' };
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function get(s) {
+    var o = clone(DEF), x = s || {};
+    ['mode', 'vendorName', 'vendorMail', 'vendorTel', 'afterFree'].forEach(function (k) { if (x[k] != null) o[k] = x[k]; });
+    if (x.send) Object.keys(o.send).forEach(function (k) { if (x.send[k] != null) o.send[k] = !!x.send[k]; });
+    if (x.price) ['b', 'd'].forEach(function (k) { if (x.price[k] != null) o.price[k] = Number(x.price[k]) || 0; });
+    if (x.rules) ['b', 'd'].forEach(function (w) { ['lock', 'free', 'revive', 'vendor'].forEach(function (k) { var r = x.rules[w] && x.rules[w][k]; if (r && r.t) o.rules[w][k] = { d: Math.max(0, Number(r.d) || 0), t: String(r.t) }; }); });
+    if (x.pubToken) o.pubToken = String(x.pubToken);
+    if (Array.isArray(x.early)) o.early = x.early.filter(function (p) { return p && p.from && p.to && p.until; });
+    return o;
+  }
+  function pad(n) { return ('0' + n).slice(-2); }
+  function nowJst() { var t = new Date(Date.now() + 9 * 3600000); return t.toISOString().slice(0, 10) + ' ' + t.toISOString().slice(11, 16); }
+  function shift(date, n) { var t = new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10))); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+  /** その日の食事の締切の時刻（'YYYY-MM-DD HH:MM'） */
+  function at(date, r) { return shift(date, -(r.d || 0)) + ' ' + (r.t || '00:00'); }
+  function early(s, date) { for (var i = 0; i < s.early.length; i++) { var p = s.early[i]; if (date >= p.from && date <= p.to) return p; } return null; }
+  function earlyClosed(s, date, now) { var p = early(s, date); return !!(p && now.slice(0, 10) > p.until); }
+  /** 利用者さんの画面の表示：'past'＝変えられない／'fixed'＝「無し」にすると払（または変えられない）／'open'＝自由 */
+  function lockOf(s, date, w, now) {
+    now = now || nowJst(); var R = s.rules[w];
+    if (now >= at(date, R.lock)) return 'past';
+    if (now >= at(date, R.free) || earlyClosed(s, date, now)) return 'fixed';
+    return 'open';
+  }
+  function words(r) {
+    var d = Number(r.d) || 0, t = String(r.t || '00:00'), h = Number(t.slice(0, 2)), m = t.slice(3, 5);
+    var tt = (t === '00:00') ? null : (h + '時' + (m !== '00' ? Number(m) + '分' : ''));
+    if (!tt) return (d <= 1 ? '前々日' : (d + 1) + '日前') + 'まで';   // 0:00 ＝ 前の日の終わりまで
+    return (d === 0 ? 'その日の' : d === 1 ? '前日の' : d + '日前の') + tt + 'まで';
+  }
+  /** 利用者さんの変更（mealSetMine と同じ判断）。戻り値：{ok, value, note} または {ok:false, msg} */
+  function decide(s, date, w, cur, want, now) {
+    now = now || nowJst(); var R = s.rules[w], nm = NAME[w];
+    var md = Number(date.slice(5, 7)) + '月' + Number(date.slice(8, 10)) + '日';
+    if (date < now.slice(0, 10) || now >= at(date, R.lock)) return { ok: false, msg: md + 'の' + nm + 'は締切（' + words(R.lock) + '）を過ぎたため変更できません。事務所へご連絡ください。' };
+    var late = now >= at(date, R.free) || earlyClosed(s, date, now);
+    if (want === 'no') {
+      if (cur === 'no' || cur === 'paid') return { ok: true, value: cur, note: '' };
+      if (!late) return { ok: true, value: 'no', note: '' };
+      if (s.afterFree === 'locked') return { ok: false, msg: md + 'の' + nm + 'は、すでにお食事の準備を進めているため変更できません。事務所へご連絡ください。' };
+      var ep = earlyClosed(s, date, now) && now < at(date, R.free) ? early(s, date) : null;
+      return { ok: true, value: 'paid', note: ep ? ((ep.label || '特別な期間') + 'の分は締切（' + Number(ep.until.slice(5, 7)) + '月' + Number(ep.until.slice(8, 10)) + '日）を過ぎているため、「無し」にした場合でも料金がかかります。') : 'この日の分はすでにお食事の準備を進めているため、「無し」にした場合でも料金がかかります。' };
+    }
+    if (cur === 'yes') return { ok: true, value: 'yes', note: '' };
+    if (cur === 'paid') {
+      if (now >= at(date, R.revive)) return { ok: false, msg: 'お食事の準備（' + words(R.revive).replace(/まで$/, '') + '）が済んでいるため、「有」には戻せません。事務所へご連絡ください。' };
+      return { ok: true, value: 'yes', note: '' };
+    }
+    if (late) return { ok: false, msg: 'この日の分はすでに「無し」で受け付けています。戻したい場合は事務所へご連絡ください。' };
+    return { ok: true, value: 'yes', note: '' };
+  }
+  /** 利用者さんの画面の「締切のご案内」 */
+  function noticeHtml(s, today) {
+    var e = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    var line = function (k) { return '<b>朝食は' + e(words(s.rules.b[k])) + '</b>、<b>夕食は' + e(words(s.rules.d[k])) + '</b>'; };
+    var md = function (x) { return Number(x.slice(5, 7)) + '月' + Number(x.slice(8, 10)) + '日'; };
+    return '<p style="margin:0 0 10px">料金がかからずに「無し」にできるのは、' + line('free') + 'です。</p>'
+      + '<p style="margin:0 0 10px">それを過ぎると、' + (s.afterFree === 'locked' ? '変更はできません（事務所へご連絡ください）。' : '「無し」にした場合でも料金がかかります（「払」と表示されます）。') + '</p>'
+      + '<p style="margin:0 0 10px">変更できるのは、' + line('lock') + 'です。</p>'
+      + (s.afterFree === 'locked' ? '' : '<p style="margin:0 0 10px">「払」から「有」に戻せるのは、' + line('revive') + 'です（お食事の準備のため）。</p>')
+      + s.early.filter(function (p) { return p.to >= today; }).map(function (p) {
+        return '<p style="margin:0 0 10px;padding:8px 10px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74"><b>' + e(p.label || 'お知らせ') + '（' + md(p.from) + '〜' + md(p.to) + '）</b>の分は、<b style="color:#c2410c">' + md(p.until) + 'まで</b>にお決めください。<br>それを過ぎると「無し」にした場合でも料金がかかります（「払」と表示されます）。</p>';
+      }).join('');
+  }
+  function shortText(s) { return '料金がかからない締切：朝食 ' + words(s.rules.b.free) + '・夕食 ' + words(s.rules.d.free) + '。変更の締切：朝食 ' + words(s.rules.b.lock) + '・夕食 ' + words(s.rules.d.lock) + '。'; }
+  return { DEF: DEF, NAME: NAME, get: get, at: at, shift: shift, now: nowJst, lockOf: lockOf, decide: decide, words: words, noticeHtml: noticeHtml, shortText: shortText, early: early, earlyClosed: earlyClosed };
+})();
+if (typeof window !== 'undefined') window.GHMealRules = GHMealRules;
+
+</script>
+<script>// ===== 旧「こもれび 食事申込」のサーバー側コードを読み込んだあとに、保存・ログインの部分を差し替えます =====
+// 締切のしくみ（mealMyPlan・mealSetMine）は旧版のまま使います。
+readJson_ = function (name) {
+  if (name === CONFIG.AI) return { residents: H.residents() };
+  if (name === CONFIG.OFFICE) return { mealPlan: H.plan(), mealAccounts: {}, mealLog: [] };
+  return {};
+};
+writeJsonNoLock_ = function () { throw new Error('この版では、ここから直接は保存しません'); };
+writeJson_ = writeJsonNoLock_;
+crossLock_ = function (fn) { return fn(); };
+mutateJson_ = function (name, fn) {
+  if (name !== CONFIG.OFFICE) throw new Error('この版では、ここから直接は保存しません');
+  var before = H.plan();
+  var o = { mealPlan: JSON.parse(JSON.stringify(before)), mealLog: [] };
+  var r = fn(o);
+  var after = o.mealPlan || {}, changes = {}, keys = {};
+  Object.keys(before).forEach(function (k) { keys[k] = 1; }); Object.keys(after).forEach(function (k) { keys[k] = 1; });
+  Object.keys(keys).forEach(function (k) { if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) changes[k] = after[k] === undefined ? null : after[k]; });
+  if (Object.keys(changes).length || (o.mealLog || []).length) H.apply(changes, o.mealLog || []);
+  return r === undefined ? true : r;
+};
+// ログイン：統合版のログインで済んでいます
+session_ = function () { var me = H.me(); return me ? { loginId: me.loginId || 'staff', acc: { residentId: me.rid, name: me.name } } : null; };
+mealLogin = function () { var me = H.me(); return me ? { ok: true, token: H.token(), name: me.name } : { ok: false, msg: 'ログインしてください。' }; };
+mealLogout = function () { return { ok: true }; };
+mealAdminLogin = function () { return { ok: false, msg: 'この版では、利用者さんのログインは「食事」の画面で作ります。' }; };
+mealAdminList = function () { return { ok: false, expired: true }; };
+// Utilities.sleep は待たずに進めます
+Utilities.sleep = function () {};
+function __ghCall(name, args) {
+  if (['mealMyPlan', 'mealSetMine', 'mealLogin', 'mealLogout'].indexOf(name) < 0) throw new Error('この操作は呼び出せません: ' + name);
+  return globalThis_[name].apply(null, args || []);
+}
+// ===== 締切は事業所ごとの「食事の決まり」（GHMealRules）で判断します =====
+function mealRules_() { return GHMealRules.get((H.settings && H.settings()) || null); }
+mealMyPlan = function (token, ym) {
+  var s = session_(token);
+  if (!s) return { ok: false, expired: true };
+  var S = mealRules_(), now = GHMealRules.now(), today = now.slice(0, 10);
+  var month = /^\d{4}-\d{2}$/.test(String(ym || '')) ? String(ym) : today.slice(0, 7);
+  var plan = (readJson_(CONFIG.OFFICE) || {}).mealPlan || {};
+  var rid = s.acc.residentId, me = null;
+  residents_().forEach(function (r) { if (r.id === rid) me = r; });
+  var y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7)), last = new Date(y, m, 0).getDate();
+  var wk = ['日', '月', '火', '水', '木', '金', '土'], days = [];
+  for (var i = 1; i <= last; i++) {
+    var date = month + '-' + ('0' + i).slice(-2);
+    days.push({ date: date, d: i, w: wk[new Date(y, m - 1, i).getDay()],
+      b: mealValue_(plan, date, rid, 'b'), e: mealValue_(plan, date, rid, 'd'),
+      lockB: GHMealRules.lockOf(S, date, 'b', now), lockD: GHMealRules.lockOf(S, date, 'd', now),
+      early: !!GHMealRules.earlyClosed(S, date, now) });
+  }
+  return { ok: true, name: (me && me.name) || s.acc.name || '', ym: month, today: today, tomorrow: GHMealRules.shift(today, 1), days: days,
+    early: S.early.filter(function (p) { return p.to >= today; }), noticeHtml: GHMealRules.noticeHtml(S, today), afterFreeLocked: S.afterFree === 'locked' };
+};
+mealSetMine = function (token, date, which, value) {
+  var s = session_(token);
+  if (!s) return { ok: false, expired: true };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return { ok: false, msg: '日付が正しくありません。' };
+  if (which !== 'b' && which !== 'd') return { ok: false, msg: '区分が正しくありません。' };
+  if (value !== 'yes' && value !== 'no') return { ok: false, msg: '指定が正しくありません。' };
+  var S = mealRules_(), rid = s.acc.residentId, key = date + '_' + rid;
+  return mutateJson_(CONFIG.OFFICE, function (o) {
+    o.mealPlan = o.mealPlan || {};
+    var rec = o.mealPlan[key] || {};
+    var cur = (rec[which] === 'paid' || rec[which] === 'no') ? rec[which] : 'yes';
+    var r = GHMealRules.decide(S, date, which, cur, value);
+    if (!r.ok) return r;
+    if (r.value === 'yes') delete rec[which]; else rec[which] = r.value;
+    if (rec.b || rec.d) o.mealPlan[key] = rec; else delete o.mealPlan[key];
+    if (r.value !== cur) {
+      var log = o.mealLog || [];
+      log.push({ at: new Date().toISOString(), by: s.loginId, rid: rid, date: date, which: which, from: cur, to: r.value });
+      o.mealLog = log.slice(-500);
+    }
+    return { ok: true, value: r.value, note: r.note || '' };
+  });
+};
+
+</script>
