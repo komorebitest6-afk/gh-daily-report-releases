@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.16.9</title>
+  <title>GH DAILY REPORT v3.17.0</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.16.9<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.17.0<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -5984,18 +5984,19 @@ var GHU_OFFICE_GO_ = {
 })();
 
 /* ---------- 事務のトップ：毎月の書類をひとつに ---------- */
-var GHU_HUB_YM = '';   // 事務のトップで選んでいる月（空＝先月）
+var GHU_HUB_YM = '';   // 事務のトップで選んでいる月（空＝今月）
+function ghuCurYm_() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
 /** 書類の画面を開いて、事務のトップで選んだ月に合わせます */
 function ghuOpenDoc_(w, t) {
   w.openM(t);
-  var ym = GHU_HUB_YM || ghuPrevYm_();
+  var ym = GHU_HUB_YM || ghuCurYm_();
   setTimeout(function () {
     var el = w.document.getElementById('ym'); if (!el || el.value === ym) return;
     el.value = ym; ['input', 'change'].forEach(function (ev) { el.dispatchEvent(new w.Event(ev, { bubbles: true })); });
   }, 150);
 }
 function ghuHubMove(n) {
-  var p = (GHU_HUB_YM || ghuPrevYm_()).split('-').map(Number), d = new Date(p[0], p[1] - 1 + n, 1);
+  var p = (GHU_HUB_YM || ghuCurYm_()).split('-').map(Number), d = new Date(p[0], p[1] - 1 + n, 1);
   GHU_HUB_YM = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); ghuOfficeHub();
 }
 function ghuHubSet(v) { if (v) { GHU_HUB_YM = v; ghuOfficeHub(); } }
@@ -6015,13 +6016,13 @@ async function ghuOfficeHub() {
   if (!ghuAdminReady_()) return ghModulePage('office');
   app('<div class="card"><h2>🧾 事務</h2><div class="muted">読み込んでいます…</div></div>');
   var o; try { o = await ghuOffice_(); } catch (e) { return app('<div class="card"><h2>🧾 事務</h2><div class="warn">読み込めませんでした：' + h(e.message || e) + '</div></div>'); }
-  var ym = GHU_HUB_YM || ghuPrevYm_(), st = ghuDocStatus_(o, ym), m = Number(ym.slice(5)), y = Number(ym.slice(0, 4));
+  var ym = GHU_HUB_YM || ghuCurYm_(), st = ghuDocStatus_(o, ym), m = Number(ym.slice(5)), y = Number(ym.slice(0, 4));
   var cur = new Date(), curYm = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0');
   var tag = ym === ghuPrevYm_() ? '先月' : ym === curYm ? '今月' : '';
   var opts = ''; for (var k = -12; k <= 1; k++) { var dd = new Date(cur.getFullYear(), cur.getMonth() + k, 1), v = dd.getFullYear() + '-' + String(dd.getMonth() + 1).padStart(2, '0'); opts = '<option value="' + v + '"' + (v === ym ? ' selected' : '') + '>' + dd.getFullYear() + '年' + (dd.getMonth() + 1) + '月分</option>' + opts; }
   if (opts.indexOf('value="' + ym + '"') < 0) opts = '<option value="' + ym + '" selected>' + y + '年' + m + '月分</option>' + opts;
   var monthBar = '<div class="ghx-month"><button onclick="ghuHubMove(-1)" title="前の月">◀</button><select onchange="ghuHubSet(this.value)">' + opts + '</select><button onclick="ghuHubMove(1)" title="次の月">▶</button>'
-    + (tag ? '<span class="ghx-tag">' + tag + '</span>' : '') + (ym !== ghuPrevYm_() ? '<button class="ghx-back" onclick="ghuHubReset()">先月に戻す</button>' : '') + '</div>';
+    + (tag ? '<span class="ghx-tag">' + tag + '</span>' : '') + (ym !== curYm ? '<button class="ghx-back" onclick="ghuHubReset()">今月に戻す</button>' : '') + '</div>';
   var DOCS = [['invoice', '利用者請求書'], ['receipt', '領収書'], ['service', 'サービス提供実績記録票', 'any'], ['legal', '法定代理受領通知書'], ['manager', '金銭管理者宛請求書', 'any']];
   var doneN = 0;
   var rows = DOCS.map(function (d, i) {
