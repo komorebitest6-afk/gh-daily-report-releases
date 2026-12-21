@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.16.3</title>
+  <title>GH DAILY REPORT v3.16.4</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.16.3<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.16.4<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -2722,7 +2722,8 @@ function ghSettingsMenu(){
    {g:'データ',ic:'💾',cls:'d',t:'バックアップ・復元',s:'前回：'+(db.lastBackup||'未実施'),go:'backupPage()'},
    {g:'データ',ic:'📁',cls:'d',t:'利用終了者の一覧',s:ended+'名',go:'endedResidentsPage()'},
    {g:'データ',ic:'🔐',cls:'d',t:'アカウント・事業所パスワード',s:'ログアウト・事業所パスワードの変更',go:'ghAccountPage()'},
-   {g:'事業所',ic:'👥',cls:'d',t:'職員アカウント',s:'職員ごとのログインの追加・停止（管理者）',go:'ghStaffPage()'}
+   {g:'事業所',ic:'👥',cls:'d',t:'職員アカウント',s:'職員ごとのログインの追加・停止（管理者）',go:'ghStaffPage()'},
+   {g:'事業所',ic:'📦',cls:'d',t:'前のアプリから移す',s:'GHAI・GH OFFICE・シフト管理のデータを入れる（管理者）',go:'ghMigratePage()'}
   ];
 }
 
@@ -5110,6 +5111,102 @@ async function ghForgetDevice(){
 }
 async function ghLogout(){ if(!confirm('ログアウトしますか？'))return; await GHBoot.logout(); }
 
+// ===== 前のアプリ（GHAI・GH OFFICE・シフト管理）から、データを丸ごと移す（管理者） =====
+// 販売元が用意した「移行データ（.json）」を選ぶと、記録・事務・シフト・食事提供予定・顔写真を、この事業所に入れます。
+// 入れる前に、今のデータの控えを書類フォルダ（スマホ・ブラウザではダウンロード）に残します。
+var GHMIG_ = { data: null };
+function ghMigratePage() {
+  var C = window.GHBoot && window.GHBoot.Cloud;
+  if (!C || !C.isAdminRole()) { app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>前のアプリから移す</h2><div class="notice">管理者のアカウントで開いてください。</div></div>'); return; }
+  if (!C.hasAdminKey()) {
+    app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>前のアプリから移す</h2>'
+      + '<div class="notice">事務・シフトのデータも入れるので、先に管理者パスワードを入れてください。</div>'
+      + '<label>管理者パスワード</label><input type="password" id="migAdm" autocomplete="off"><button class="primary" onclick="ghMigrateUnlock()">開く</button><div id="migMsg" class="muted"></div></div>');
+    return;
+  }
+  GHMIG_.data = null;
+  app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>前のアプリから移す</h2>'
+    + '<div class="notice">GHAI（記録）・GH OFFICE（事務）・シフト管理・食事の申込で使っていたデータを、この事業所に入れます。<br>'
+    + '<b>この事業所に今あるデータは、入れたもので置き換わります。</b>入れる前に、今のデータの控えを自動で残します。</div>'
+    + '<label>移行データ（.json）を選ぶ</label><input type="file" id="migFile" accept=".json,application/json" onchange="ghMigrateRead(this)">'
+    + '<div id="migSum"></div><div id="migMsg" class="muted"></div></div>');
+}
+async function ghMigrateUnlock() {
+  var m = document.getElementById('migMsg');
+  m.textContent = '確認しています…';
+  try { await GHBoot.Cloud.unlockAdmin(document.getElementById('migAdm').value, false); ghMigratePage(); }
+  catch (e) { m.textContent = e.message || String(e); }
+}
+function ghMigrateCount_(d) {
+  var g = (d.ghai && d.ghai.db) || {}, recs = Object.keys(g.records || {}).length, res = (g.residents || []).filter(function (r) { return r && !r.deleted; }).length;
+  var o = d.office || {}, sh = d.shift || [], users = sh.filter(function (r) { return r.type === 'user'; }).length;
+  return { res: res, recs: recs, sched: (g.schedules || []).length, photos: Object.keys((d.ghai && d.ghai.photos) || {}).length,
+    office: Object.keys(o).filter(function (k) { return k !== 'updatedAt'; }).length, docs: Object.keys(o.documents || {}).length, meal: Object.keys(o.mealPlan || {}).length,
+    shift: sh.length, users: users };
+}
+function ghMigrateRead(inp) {
+  var f = inp.files && inp.files[0], m = document.getElementById('migMsg'), s = document.getElementById('migSum');
+  s.innerHTML = ''; GHMIG_.data = null; if (!f) return;
+  m.textContent = '読んでいます…';
+  var rd = new FileReader();
+  rd.onload = function () {
+    var d;
+    try { d = JSON.parse(String(rd.result || '')); } catch (e) { m.textContent = 'JSON のファイルではないようです。'; return; }
+    if (!d || d.format !== 'ghdr-migrate' || !d.ghai || !d.ghai.db) { m.textContent = '移行データ（GH DAILY REPORT 用）ではないようです。'; return; }
+    GHMIG_.data = d; m.textContent = '';
+    var c = ghMigrateCount_(d);
+    s.innerHTML = '<div class="ok"><b>入れるもの</b>（' + h(d.source || '') + '・' + h(String(d.createdAt || '').slice(0, 16).replace('T', ' ')) + ' 作成）<br>'
+      + '記録（GHAI）：利用者 ' + c.res + '名・日々の記録 ' + c.recs + '件・予定 ' + c.sched + '件・顔写真 ' + c.photos + '名分<br>'
+      + '事務（GH OFFICE）：' + c.office + '項目（書類 ' + c.docs + '件・食事提供予定 ' + c.meal + '件）<br>'
+      + 'シフト管理：' + c.shift + '件（職員 ' + c.users + '名）</div>'
+      + '<label class="chk"><input type="checkbox" id="migOk"> この事業所の今のデータが置き換わることを確認しました</label>'
+      + '<button class="primary" onclick="ghMigrateRun()">移す</button>';
+  };
+  rd.onerror = function () { m.textContent = 'ファイルを読めませんでした。'; };
+  rd.readAsText(f);
+}
+async function ghMigrateBackup_() {
+  var C = GHBoot.Cloud, snap = C.snapshotDocsDb ? C.snapshotDocsDb().database : null, office = null, shift = [];
+  try { if (window.GHOfficeHost) { await GHOfficeHost.ensure(); office = GHOfficeHost.office(); } } catch (e) {}
+  try { if (window.GHShiftHost) { await GHShiftHost.ensure(); shift = GHShiftHost.rows(); } } catch (e) {}
+  var d = new Date(), p = function (n) { return ('0' + n).slice(-2); };
+  var name = '移す前の控え_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+  var text = JSON.stringify({ format: 'ghdr-migrate', source: 'この事業所（移す前）', createdAt: d.toISOString(), ghai: { db: snap, photos: {} }, office: office || {}, shift: shift });
+  var b64 = btoa(unescape(encodeURIComponent(text)));
+  if (window.ghNative) return await window.ghNative.saveFile(name, b64, ['控え']);
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  return name + '（ダウンロード）';
+}
+async function ghMigrateRun() {
+  var d = GHMIG_.data, m = document.getElementById('migMsg'), C = GHBoot.Cloud;
+  if (!d) return;
+  if (!document.getElementById('migOk').checked) { m.textContent = '確認のチェックを入れてください。'; return; }
+  if (!confirm('この事業所のデータを、選んだ移行データで置き換えます。よろしいですか？')) return;
+  var btns = document.querySelectorAll('#app button'); btns.forEach(function (b) { b.disabled = true; });
+  var step = function (t) { m.innerHTML = '<b>' + h(t) + '</b>'; };
+  try {
+    step('1/5 今のデータの控えを残しています…');
+    var bk = await ghMigrateBackup_();
+    step('2/5 シフト管理を入れています…');
+    if ((d.shift || []).length) await GHShiftHost.importRows(d.shift);
+    step('3/5 事務（GH OFFICE）と食事提供予定を入れています…');
+    if (d.office && Object.keys(d.office).length) await GHOfficeHost.importOffice(d.office);
+    step('4/5 顔写真を入れています…');
+    var ph = (d.ghai && d.ghai.photos) || {};
+    for (var rid in ph) if (ph[rid]) await C.savePhoto(rid, ph[rid]);
+    step('5/5 記録（GHAI）を入れています…');
+    C.freeze();   // 入れたあとに、前の画面の内容で上書き保存しないように止めます
+    await C.replaceAll(d.ghai.db);
+    await C.cacheClear();   // この端末に残っている前の内容の控えも消します（開き直すとクラウドから読み直します）
+    alert('移しました。アプリを開き直します。\n\n移す前のデータの控え：' + bk);
+    location.reload();
+  } catch (e) {
+    console.error(e);
+    m.innerHTML = '<span style="color:#c00">途中で止まりました：' + h(e.message || String(e)) + '</span><br>移す前の控えは残っています。もう一度「移す」を押すと、続きから入れ直せます（同じものは上書きされます）。';
+    btns.forEach(function (b) { b.disabled = false; });
+  }
+}
+
 // ===== 統合アプリの入れ物：記録・事務・シフト・食事を、左メニュー（パソコン）と下タブ（スマホ）で切り替えます =====
 var GH_MODULES = [
   { key: 'record', ic: '📝', t: '記録', s: '日々の記録・服薬・予定・委員会', ready: true },
@@ -5368,7 +5465,29 @@ var GHOfficeHost = (function () {
     }
     return clone(res);
   }
+  /** 前のアプリ（GH OFFICE）のデータを丸ごと入れます。食事提供予定は食事の置き場所へ（変更の記録は付けません）。 */
+  async function importOffice(obj) {
+    await ensure();
+    var M = window.GHMealHost, now = clone(obj) || {};
+    if (st.office && st.office.__props) now.__props = clone(st.office.__props);   // この端末の設定（業者ページの合言葉など）はそのまま
+    if (M && !st.mealOff) {
+      var a = st.office.mealPlan || {}, b = now.mealPlan || {}, parts = {}, keys = {};
+      Object.keys(a).forEach(function (k) { keys[k] = 1; }); Object.keys(b).forEach(function (k) { keys[k] = 1; });
+      Object.keys(keys).forEach(function (k) {
+        if (JSON.stringify(a[k]) === JSON.stringify(b[k])) return;
+        var id = k.slice(11) + '__' + k.slice(0, 7);
+        (parts[id] = parts[id] || { plan: {}, log: [] }).plan[k] = b[k] === undefined ? null : b[k];
+      });
+      if (Object.keys(parts).length) await M.save(parts);
+      st.base = clone(st.base) || {}; st.base.mealPlan = clone(b);
+    }
+    st.office = now;
+    while (st.saving) await new Promise(function (r) { setTimeout(r, 200); });
+    clearTimeout(st.timer); await save();
+    if (JSON.stringify(st.base) !== JSON.stringify(st.office)) throw new Error('事務のデータを保存できませんでした（くわしくは画面上の表示を見てください）');
+  }
   return {
+    importOffice: importOffice,
     call: call, ensure: ensure,
     office: function () { return st.office; },
     setOffice: function (o) { st.office = o; },
@@ -8646,6 +8765,13 @@ async function ghkMake() {
       saving.catch(function (e) { console.error(e); alert('給与支払明細書のブックを保存できませんでした：' + (e.message || e)); saving = Promise.resolve(); });
     },
     rows: function () { return Object.keys(S.recs || {}).map(function (k) { return clone(S.recs[k]); }); },
+    /** 前のアプリ（シフト管理）の記録を丸ごと入れます（同じIDのものは置き換え）。 */
+    importRows: async function (recs) {
+      await GHShiftHost.ensure();
+      var p = saving.then(function () { return commitAsync(clone(recs), []); });
+      saving = p.catch(function () {});
+      await p;
+    },
     commit: function (recs, logged) {
       saving = saving.then(function () { return commitAsync(recs, logged); });
       saving.catch(function (e) { console.error(e); alert('シフトを保存できませんでした：' + (e.message || e)); saving = Promise.resolve(); });
