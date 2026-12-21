@@ -1,8 +1,8 @@
 {
- "version": "3.17.1",
+ "version": "3.17.2",
  "electron": "45.6.1",
- "asar": "app/app-3.17.1.asar",
- "asarSha256": "56e18ac75a4947cccbb5ba902369c25ba624bfe6c2b79f003b7dd5aa35553bac",
- "notes": "業務日報のExcelは保存先のフォルダに入れるだけに（ダウンロードしない）",
+ "asar": "app/app-3.17.2.asar",
+ "asarSha256": "45fcb0b193b4d1dde81118043b4ac3849f03b59b3c0ca20580422cf8bb330dc1",
+ "notes": "利用者の名前を変えるとき、記録がある人なら確認を出す",
  "date": "2026-12-21"
 }

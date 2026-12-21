@@ -1687,6 +1687,8 @@ function resizeResidentPhoto(file,callback){
 }
 function saveResident(rid){
   if(typeof ghCheckPlace==='function'&&!ghCheckPlace())return;
+  // 記録がある方の名前を変えるときは確かめます（別の方の登録に使うと、前の方の記録が新しい方の記録になってしまうため）
+  if(rid&&typeof ghNameChangeOk==='function'&&!ghNameChangeOk(rid,f_name.value))return;
   const obj=rid?R(rid):{id:id('r'),hospitals:[],contacts:[],meds:[],certificates:[],deleted:false};
   // 顔写真は本体データに入れず、変更したときだけ別に保存します。
   const finish=(photoValue,photoChanged)=>{
@@ -1709,6 +1711,13 @@ function saveResident(rid){
     if(err){alert(err.message);return}
     finish(data,true);
   });
+}
+function ghNameChangeOk(rid,newName){
+  const r=R(rid),n=s=>String(s||'').replace(/[\s\u3000]/g,'').replace(/様$/,'');
+  if(!r||!n(r.name)||n(r.name)===n(newName))return true;
+  const c=Object.keys(db.records||{}).filter(k=>k.slice(11)===rid).length+Object.keys(db.residentReports||{}).filter(k=>k.slice(11)===rid).length;
+  if(!c)return true;
+  return confirm('「'+r.name+'」の名前を「'+newName+'」に変えようとしています。\n\nこの方の記録（'+c+'件）も、そのまま新しい名前の方の記録になります。\n\n・別の方が入居した → ここでは変えずに「キャンセル」を押し、「利用者追加」で登録してください（前の方は「利用終了」にします）。\n・名前の書き間違いを直すだけ → 「OK」を押してください。');
 }
 function endResident(rid){
  const r=R(rid);
