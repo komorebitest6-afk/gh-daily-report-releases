@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.16.8</title>
+  <title>GH DAILY REPORT v3.16.9</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.16.8<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.16.9<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -5240,9 +5240,50 @@ async function ghOfficePage() {
   try { await GHOfficeHost.ensure(); }
   catch (e) { return app('<div class="card"><h2>🧾 事務</h2><div class="warn">読み込めませんでした：' + h(e.message || e) + '</div></div>'); }
   var a = document.getElementById('app');
-  a.innerHTML = '<iframe id="ghOfficeFrame" src="office/ui.html" title="事務" style="display:block;width:100%;border:0;border-radius:12px;background:#f3f6fa"></iframe>';
+  a.innerHTML = '<div class="ghof-bar no-print"><button class="ghof-back" onclick="ghOfficePage()">← 事務のトップ</button><b id="ghofTitle">事務</b><span id="ghofTabs" class="ghof-tabs"></span></div>'
+    + '<iframe id="ghOfficeFrame" src="office/ui.html" title="事務" style="display:block;width:100%;border:0;border-radius:12px;background:#fff;box-shadow:0 1px 2px #0000000d;border:1px solid #e5e7eb"></iframe>';
+  ghOfficeFrameSkin_();
   var fit = function () { var f = document.getElementById('ghOfficeFrame'); if (!f) return; var top = f.getBoundingClientRect().top + window.scrollY; var bottom = window.innerWidth < 900 ? 70 : 12; f.style.height = Math.max(420, window.innerHeight - top - bottom) + 'px'; };
   fit(); window.addEventListener('resize', fit);
+}
+
+/** 枠の中の GH OFFICE を、統合版の見た目になじませます（左の紺のメニューを隠して、上のタブに出します） */
+function ghOfficeFrameSkin_() {
+  if (!document.getElementById('ghofCss')) {
+    var st = document.createElement('style'); st.id = 'ghofCss';
+    st.textContent = '.ghof-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}.ghof-bar>b{font-size:18px}.ghof-bar button{margin:0;width:auto;padding:6px 12px}'
+      + '.ghof-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}.ghof-tabs button{background:#fff;border:1px solid #e5e7eb;border-radius:999px;font-size:13px;padding:5px 12px}.ghof-tabs button.on{background:#4f46e5;border-color:#4f46e5;color:#fff}'
+      + '@media(max-width:700px){.ghof-tabs{margin-left:0}}';
+    document.head.appendChild(st);
+  }
+  var t0 = Date.now();
+  (function wait() {
+    var f = document.getElementById('ghOfficeFrame'); if (!f) return;
+    var d; try { d = f.contentDocument; } catch (e) { return; }
+    if (!d || !d.querySelector('aside nav') || !d.getElementById('title')) { if (Date.now() - t0 < 20000) setTimeout(wait, 200); return; }
+    if (!d.getElementById('ghofInner')) {
+      var cs = d.createElement('style'); cs.id = 'ghofInner';
+      cs.textContent = 'aside{display:none!important}.app{display:block!important;min-height:0!important}main{padding:16px 20px!important;max-width:none}'
+        + 'body{background:#fff!important;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif!important;font-size:15px}'
+        + '#title{display:none}h2{font-size:18px}h3{font-size:16px}main>section{margin-top:0}.card,.doc{border-color:#e5e7eb!important;box-shadow:none}';
+      d.head.appendChild(cs);
+    }
+    var tabs = document.getElementById('ghofTabs'), title = d.getElementById('title');
+    var draw = function () {
+      var tb = document.getElementById('ghofTabs'); if (!tb) return;
+      var cur = (title.textContent || '').trim(); var tt = document.getElementById('ghofTitle'); if (tt) tt.textContent = cur || '事務';
+      tb.innerHTML = '';
+      Array.prototype.forEach.call(d.querySelectorAll('aside nav button'), function (b) {
+        if (b.offsetParent === null && b.style.display === 'none') return;
+        var label = (b.textContent || '').trim(); if (!label) return;
+        var x = document.createElement('button'); x.textContent = label; if (label === cur) x.className = 'on';
+        x.onclick = function () { b.click(); setTimeout(draw, 80); }; tb.appendChild(x);
+      });
+    };
+    draw();
+    try { new MutationObserver(draw).observe(title, { childList: true, characterData: true, subtree: true }); } catch (e) {}
+    try { new MutationObserver(function () { clearTimeout(tabs._t); tabs._t = setTimeout(draw, 100); }).observe(d.querySelector('aside nav'), { childList: true, subtree: true }); } catch (e) {}
+  })();
 }
 
 /** 管理者パスワードの入力（事務・給与を開くとき、この端末で一度だけ） */

@@ -1,8 +1,8 @@
 {
- "version": "3.16.8",
+ "version": "3.16.9",
  "electron": "45.6.1",
- "asar": "app/app-3.16.8.asar",
- "asarSha256": "1bcd3bd23ea03059e30237c480f0530db530ccbf5442a93b1cab9dd55580ede2",
- "notes": "事務のページを見やすく（月を選べる・書類を一覧で）",
+ "asar": "app/app-3.16.9.asar",
+ "asarSha256": "b1cd1b9d3aaf754f083d86c3b77c5956dd6fa7f74767c659d7f12d97d019bdfd",
+ "notes": "事務の中のGH OFFICEを統合版の見た目に（上のタブで切り替え）",
  "date": "2026-12-21"
 }
