@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.16.5</title>
+  <title>GH DAILY REPORT v3.16.6</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.16.5<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.16.6<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -5173,7 +5173,7 @@ async function ghMigrateBackup_() {
   var name = '移す前の控え_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
   var text = JSON.stringify({ format: 'ghdr-migrate', source: 'この事業所（移す前）', createdAt: d.toISOString(), ghai: { db: snap, photos: {} }, office: office || {}, shift: shift });
   var b64 = btoa(unescape(encodeURIComponent(text)));
-  if (window.ghNative) return await window.ghNative.saveFile(name, b64, ['控え']);
+  if (window.ghNative) return await window.ghNative.saveFile(name, b64, [{ find: 'システム', make: '10_システム・アプリ' }, '控え']);
   var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   return name + '（ダウンロード）';
 }
