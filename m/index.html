@@ -2731,6 +2731,7 @@ function ghSettingsMenu(){
    {g:'データ',ic:'💾',cls:'d',t:'バックアップ・復元',s:'前回：'+(db.lastBackup||'未実施'),go:'backupPage()'},
    {g:'データ',ic:'📁',cls:'d',t:'利用終了者の一覧',s:ended+'名',go:'endedResidentsPage()'},
    {g:'データ',ic:'🔐',cls:'d',t:'アカウント・事業所パスワード',s:'ログアウト・事業所パスワードの変更',go:'ghAccountPage()'},
+   {g:'データ',ic:'⏱',cls:'d',t:'自動ログアウト',s:'操作がないときにログアウトするまでの時間',go:'ghAutoLogoutPage()'},
    {g:'事業所',ic:'👥',cls:'d',t:'職員アカウント',s:'職員ごとのログインの追加・停止（管理者）',go:'ghStaffPage()'},
    {g:'事業所',ic:'📦',cls:'d',t:'前のアプリから移す',s:'GHAI・GH OFFICE・シフト管理のデータを入れる（管理者）',go:'ghMigratePage()'}
   ];
@@ -9499,7 +9500,91 @@ async function ghMealSettingsSave() {
     + '.ghm-t{border-collapse:collapse;width:100%;margin-top:6px}.ghm-t th,.ghm-t td{border:1px solid #94a3b8;padding:6px 8px;text-align:left}.ghm-t .n{text-align:right;font-size:16px}.ghm-rt td{white-space:nowrap}';
   document.head.appendChild(s);
 })();
+
+// ===== 自動ログアウト：しばらく操作がないと、自動でログアウトします（管理者のシフト・給与を見られないように） =====
+// 時間は「設定」→「自動ログアウト」で決めます（事業所で1つ。管理者だけが変えられます）。何も決めていないときは15分です。
+var GH_AL_DEFAULT = 15;
+var GH_AL = { last: Date.now(), warned: false, bar: null };
+function ghAlMinutes() {
+  try { if (typeof db !== 'undefined' && db && db.autoLogoutMin != null && db.autoLogoutMin !== '') return Number(db.autoLogoutMin) || 0; } catch (e) {}
+  return GH_AL_DEFAULT;
+}
+function ghAlActive_() {
+  var b = document.getElementById('ghb');   // ログイン画面が出ているあいだは数えません
+  if (b && b.style.display !== 'none') return false;
+  return !!(window.GHBoot && window.GHBoot.logout) && typeof db !== 'undefined';
+}
+function ghAlTouch_() { GH_AL.last = Date.now(); if (GH_AL.warned) ghAlHide_(); }
+function ghAlHook_(w) {
+  try {
+    if (!w || w.__ghAlHooked) return; w.__ghAlHooked = true;
+    ['mousedown', 'mousemove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach(function (ev) { w.addEventListener(ev, ghAlTouch_, { capture: true, passive: true }); });
+  } catch (e) {}
+}
+function ghAlHookFrames_() { Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (f) { try { ghAlHook_(f.contentWindow); } catch (e) {} }); }
+function ghAlShow_(sec) {
+  if (!GH_AL.bar) {
+    var d = document.createElement('div'); d.id = 'ghAlBar';
+    d.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:99999;background:#7c2d12;color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 6px 20px #0004;font-size:15px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;max-width:92vw';
+    d.innerHTML = '<span id="ghAlTxt"></span><button type="button" style="margin:0;width:auto;padding:6px 14px;border-radius:8px;border:0;background:#fff;color:#7c2d12;font-weight:700">続けて使う</button>';
+    d.querySelector('button').onclick = function () { ghAlTouch_(); };
+    document.body.appendChild(d); GH_AL.bar = d;
+  }
+  GH_AL.bar.style.display = 'flex';
+  document.getElementById('ghAlTxt').textContent = 'しばらく操作がないため、あと ' + sec + ' 秒でログアウトします。';
+  GH_AL.warned = true;
+}
+function ghAlHide_() { GH_AL.warned = false; if (GH_AL.bar) GH_AL.bar.style.display = 'none'; }
+async function ghAlLogout_() {
+  if (GH_AL.out) return; GH_AL.out = true;
+  ghAlHide_();
+  await new Promise(function (r) { setTimeout(r, 1500); });   // 書きかけの保存（1.2秒後に送ります）が終わるのを待ちます
+  try { sessionStorage.setItem('ghAutoLogout', '1'); } catch (e) {}
+  try { await window.GHBoot.logout(); } catch (e) { location.reload(); }
+  GH_AL.out = false; GH_AL.last = Date.now();
+}
+setInterval(function () {
+  ghAlHookFrames_();
+  var min = ghAlMinutes();
+  if (!min || !ghAlActive_()) { ghAlHide_(); GH_AL.last = Date.now(); return; }
+  var left = Math.round((GH_AL.last + min * 60000 - Date.now()) / 1000);
+  if (left <= 0) return ghAlLogout_();
+  if (left <= 60) ghAlShow_(left); else if (GH_AL.warned) ghAlHide_();
+}, 1000);
+ghAlHook_(window);
+/** 設定の画面 */
+function ghAutoLogoutPage() {
+  var cur = ghAlMinutes(), admin = (typeof ghIsAdmin === 'function') ? ghIsAdmin() : true;
+  var opts = [[0, 'しない'], [5, '5分'], [10, '10分'], [15, '15分'], [20, '20分'], [30, '30分'], [60, '60分']];
+  if (!opts.some(function (o) { return o[0] === cur; })) opts.push([cur, cur + '分']);
+  app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>自動ログアウト</h2>'
+    + '<div class="notice">パソコンやスマホをしばらく触らないと、自動でログアウトします。管理者がログインしたまま席を離れても、シフト・給与などをほかの人に見られないようにするためです。<br>ログアウトの1分前に画面の下に知らせが出ます。「続けて使う」を押すか、画面を触ると、そのまま使えます。</div>'
+    + '<label>ログアウトまでの時間（操作がないとき）</label>'
+    + '<select id="ghAlSel"' + (admin ? '' : ' disabled') + '>' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
+    + (admin ? '<button class="primary" onclick="ghAutoLogoutSave()">保存</button>' : '<div class="muted">変えられるのは管理者だけです。</div>')
+    + '<div id="ghAlMsg" class="muted"></div>'
+    + '<div class="muted" style="margin-top:8px">事業所のすべての端末（パソコン・スマホ）に同じ時間が使われます。ログアウトしたあとは、ログインIDとパスワードでもう一度ログインします。</div></div>');
+}
+function ghAutoLogoutSave() {
+  var v = Number(document.getElementById('ghAlSel').value) || 0;
+  db.autoLogoutMin = v; if (typeof save === 'function') save();
+  ghAlTouch_();
+  document.getElementById('ghAlMsg').textContent = v ? ('保存しました。操作がないまま ' + v + ' 分たつと、自動でログアウトします。') : '保存しました。自動ではログアウトしません。';
+}
 </script></template>
+<script>// 自動でログアウトしたあと、ログイン画面に一言だけ出します（ログイン前の画面で動きます）
+setTimeout(function () {
+  try {
+    if (sessionStorage.getItem('ghAutoLogout') !== '1') return;
+    sessionStorage.removeItem('ghAutoLogout');
+    var n = document.createElement('div');
+    n.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;background:#fff7ed;color:#7c2d12;border:1px solid #fdba74;padding:10px 16px;border-radius:10px;font-size:14px';
+    n.textContent = 'しばらく操作がなかったため、自動でログアウトしました。';
+    document.body.appendChild(n); setTimeout(function () { n.remove(); }, 8000);
+  } catch (e) {}
+}, 800);
+
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
