@@ -1,8 +1,8 @@
 {
- "version": "3.17.2",
+ "version": "3.17.3",
  "electron": "45.6.1",
- "asar": "app/app-3.17.2.asar",
- "asarSha256": "45fcb0b193b4d1dde81118043b4ac3849f03b59b3c0ca20580422cf8bb330dc1",
- "notes": "利用者の名前を変えるとき、記録がある人なら確認を出す",
+ "asar": "app/app-3.17.3.asar",
+ "asarSha256": "f59c2da3868c1a6939819621726cf1de1823f3859acf004e0914445a80ff1cbd",
+ "notes": "食事提供予定：利用者ごとに色分け・なぞると十字に色・押したら名前を表示",
  "date": "2026-12-21"
 }
