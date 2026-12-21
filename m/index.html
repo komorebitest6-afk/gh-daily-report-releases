@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.16.7</title>
+  <title>GH DAILY REPORT v3.16.8</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.16.7<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.16.8<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -5923,8 +5923,8 @@ var GHU_OFFICE_GO_ = {
   fix: function (w) { w.fixOpen(); },
   settings: function (w) { w.page('settings'); },
   history: function (w) { w.page('history'); },
-  invoice: function (w) { w.openM('invoice'); }, receipt: function (w) { w.openM('receipt'); },
-  manager: function (w) { w.openM('manager'); }, legal: function (w) { w.openM('legal'); }, service: function (w) { w.openM('service'); }
+  invoice: function (w) { ghuOpenDoc_(w, 'invoice'); }, receipt: function (w) { ghuOpenDoc_(w, 'receipt'); },
+  manager: function (w) { ghuOpenDoc_(w, 'manager'); }, legal: function (w) { ghuOpenDoc_(w, 'legal'); }, service: function (w) { ghuOpenDoc_(w, 'service'); }
 };
 (function () {
   var orig = ghOfficePage;
@@ -5943,6 +5943,22 @@ var GHU_OFFICE_GO_ = {
 })();
 
 /* ---------- 事務のトップ：毎月の書類をひとつに ---------- */
+var GHU_HUB_YM = '';   // 事務のトップで選んでいる月（空＝先月）
+/** 書類の画面を開いて、事務のトップで選んだ月に合わせます */
+function ghuOpenDoc_(w, t) {
+  w.openM(t);
+  var ym = GHU_HUB_YM || ghuPrevYm_();
+  setTimeout(function () {
+    var el = w.document.getElementById('ym'); if (!el || el.value === ym) return;
+    el.value = ym; ['input', 'change'].forEach(function (ev) { el.dispatchEvent(new w.Event(ev, { bubbles: true })); });
+  }, 150);
+}
+function ghuHubMove(n) {
+  var p = (GHU_HUB_YM || ghuPrevYm_()).split('-').map(Number), d = new Date(p[0], p[1] - 1 + n, 1);
+  GHU_HUB_YM = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); ghuOfficeHub();
+}
+function ghuHubSet(v) { if (v) { GHU_HUB_YM = v; ghuOfficeHub(); } }
+function ghuHubReset() { GHU_HUB_YM = ''; ghuOfficeHub(); }
 function ghuPrevYm_() { var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
 function ghuDocStatus_(o, ym) {
   var docs = (o.documents || []).filter(function (d) { return d && d.ym === ym; });
@@ -5958,28 +5974,51 @@ async function ghuOfficeHub() {
   if (!ghuAdminReady_()) return ghModulePage('office');
   app('<div class="card"><h2>🧾 事務</h2><div class="muted">読み込んでいます…</div></div>');
   var o; try { o = await ghuOffice_(); } catch (e) { return app('<div class="card"><h2>🧾 事務</h2><div class="warn">読み込めませんでした：' + h(e.message || e) + '</div></div>'); }
-  var ym = ghuPrevYm_(), st = ghuDocStatus_(o, ym), m = Number(ym.slice(5));
-  var row = function (t, label, need, notYet) {
-    if (notYet) return '<div class="list ghu-doc"><div><b>' + h(label) + '</b><br><span class="muted">この版ではまだ作れません（今のGH OFFICEで作ってください）</span></div><span></span><button disabled>準備中</button></div>';
-    var s = st[t], done = need === 'any' ? s.n > 0 : s.people >= s.total && s.total > 0;
-    return '<div class="list ghu-doc"><div><b>' + h(label) + '</b><br><span class="muted">' + (s.n ? (need === 'any' ? '作成済み' : s.people + '/' + s.total + '名 作成済み') : 'まだ作っていません') + '</span></div>'
-      + '<span class="ghu-st ' + (done ? 'ok' : 'ng') + '">' + (done ? '済' : '未') + '</span>'
-      + '<button onclick="ghOfficePage(\'' + t + '\')">作る</button></div>';
-  };
-  app('<div class="card"><h2>🧾 事務</h2><div class="notice">' + m + '月分（先月分）の書類です。作り直すと、前のファイルは上書きされます。</div>'
-    + '<h3>毎月の準備</h3>'
-    + '<div class="list ghu-doc"><div><b>水光熱費・日用品・自己負担額</b><br><span class="muted">請求書の前に入れます</span></div><span></span><button onclick="ghOfficePage(\'util\')">入れる</button></div>'
-    + '<div class="list ghu-doc"><div><b>利用者ごとの固定費</b><br><span class="muted">駐車場代など</span></div><span></span><button onclick="ghOfficePage(\'fix\')">開く</button></div>'
-    + '<h3 style="margin-top:14px">毎月の書類（' + m + '月分）</h3>'
-    + row('invoice', '利用者請求書') + row('receipt', '領収書') + row('service', 'サービス提供実績記録票', 'any') + row('legal', '法定代理受領通知書') + row('manager', '金銭管理者宛請求書', 'any')
-    + '<h3 style="margin-top:14px">そのほか</h3>'
-    + '<div class="ghu-btns"><button onclick="ghOfficePage(\'meal\')">🍚 食事提供予定・食数確認表</button><button onclick="ghOfficePage(\'fire\')">🚒 消防訓練の書類</button>'
-    + '<button onclick="auditExportPage()">📂 監査・実地指導の書類</button><button onclick="ghOfficePage(\'history\')">🗂 作成履歴</button>'
-    + '<button onclick="ghOfficePage(\'settings\')">⚙️ 金額・単価などの設定</button><button onclick="ghuOfficeFull()">事務の画面をすべて開く</button></div>'
-    + (window.ghNative ? '<h3 style="margin-top:14px">書類の保存先</h3><div class="muted">本番（Googleドライブ）と同じフォルダの並び（03_利用者関係【閲覧制限】／○○様／03_請求書・利用者負担 など）で保存します。<br>「パソコン版Googleドライブ」を入れているときは、全データのフォルダを選ぶと、ドライブの同じ場所に入ります。</div>'
-      + '<div class="list ghu-doc"><div><b id="ghuDocsDir">…</b></div><span></span><span class="ghu-btns"><button onclick="ghuDocsDirPick()">変える</button><button onclick="ghuDocsDirOpen()">開く</button></span></div>' : '')
+  var ym = GHU_HUB_YM || ghuPrevYm_(), st = ghuDocStatus_(o, ym), m = Number(ym.slice(5)), y = Number(ym.slice(0, 4));
+  var cur = new Date(), curYm = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0');
+  var tag = ym === ghuPrevYm_() ? '先月' : ym === curYm ? '今月' : '';
+  var opts = ''; for (var k = -12; k <= 1; k++) { var dd = new Date(cur.getFullYear(), cur.getMonth() + k, 1), v = dd.getFullYear() + '-' + String(dd.getMonth() + 1).padStart(2, '0'); opts = '<option value="' + v + '"' + (v === ym ? ' selected' : '') + '>' + dd.getFullYear() + '年' + (dd.getMonth() + 1) + '月分</option>' + opts; }
+  if (opts.indexOf('value="' + ym + '"') < 0) opts = '<option value="' + ym + '" selected>' + y + '年' + m + '月分</option>' + opts;
+  var monthBar = '<div class="ghx-month"><button onclick="ghuHubMove(-1)" title="前の月">◀</button><select onchange="ghuHubSet(this.value)">' + opts + '</select><button onclick="ghuHubMove(1)" title="次の月">▶</button>'
+    + (tag ? '<span class="ghx-tag">' + tag + '</span>' : '') + (ym !== ghuPrevYm_() ? '<button class="ghx-back" onclick="ghuHubReset()">先月に戻す</button>' : '') + '</div>';
+  var DOCS = [['invoice', '利用者請求書'], ['receipt', '領収書'], ['service', 'サービス提供実績記録票', 'any'], ['legal', '法定代理受領通知書'], ['manager', '金銭管理者宛請求書', 'any']];
+  var doneN = 0;
+  var rows = DOCS.map(function (d, i) {
+    var t = d[0], s = st[t], need = d[2], done = need === 'any' ? s.n > 0 : s.people >= s.total && s.total > 0;
+    if (done) doneN++;
+    var sub = s.n ? (need === 'any' ? '作成済み' : s.people + '/' + s.total + '名') : '未作成';
+    return '<div class="ghx-row' + (done ? ' ok' : '') + '"><span class="ghx-no">' + (i + 1) + '</span><b class="ghx-name">' + h(d[1]) + '</b>'
+      + '<span class="ghx-sub">' + h(sub) + '</span><span class="ghu-st ' + (done ? 'ok' : 'ng') + '">' + (done ? '済' : '未') + '</span>'
+      + '<button class="ghx-go' + (done ? '' : ' primary') + '" onclick="ghOfficePage(\'' + t + '\')">' + (done ? '作り直す' : '作る') + '</button></div>';
+  }).join('');
+  var pct = Math.round(doneN / DOCS.length * 100);
+  var tile = function (ic, label, js) { return '<button class="ghx-tile" onclick="' + js + '"><span>' + ic + '</span>' + label + '</button>'; };
+  app('<div class="card ghx"><div class="ghx-head"><h2>🧾 事務</h2>' + monthBar + '<div class="ghx-prog"><b>' + m + '月分の書類</b>　' + doneN + ' / ' + DOCS.length + ' 済<div class="ghx-bar"><i style="width:' + pct + '%"></i></div></div></div>'
+    + '<div class="ghx-grid"><section><h3>① 毎月の準備<small>請求書の前に</small></h3>'
+    + '<div class="ghx-prep"><button onclick="ghOfficePage(\'util\')"><b>水光熱費・日用品・自己負担額</b><small>入れる</small></button>'
+    + '<button onclick="ghOfficePage(\'fix\')"><b>利用者ごとの固定費</b><small>駐車場代など</small></button></div></section>'
+    + '<section><h3>② 毎月の書類（' + m + '月分）<small>作り直すと前のファイルは上書きされます</small></h3><div class="ghx-list">' + rows + '</div></section></div>'
+    + '<h3 class="ghx-h">そのほか</h3><div class="ghx-tiles" id="ghxTiles">'
+    + tile('🍚', '食事提供予定・食数確認表', "ghOfficePage('meal')") + tile('🚒', '消防訓練の書類', "ghOfficePage('fire')")
+    + tile('📂', '監査・実地指導の書類', 'auditExportPage()') + tile('🗂', '作成履歴', "ghOfficePage('history')")
+    + tile('⚙️', '金額・単価などの設定', "ghOfficePage('settings')") + tile('📋', '事務の画面をすべて開く', 'ghuOfficeFull()') + '</div>'
+    + (window.ghNative ? '<div class="ghx-dir"><span>📁 書類の保存先</span><b id="ghuDocsDir">…</b><button onclick="ghuDocsDirPick()">変える</button><button onclick="ghuDocsDirOpen()">開く</button></div>'
+      + '<div class="ghx-note">本番（Googleドライブ）と同じフォルダの並び（03_利用者関係【閲覧制限】／○○様／03_請求書・利用者負担 など）で保存します。パソコン版Googleドライブのフォルダを選ぶと、ドライブにそのまま入ります。</div>' : '')
     + '</div>');
-  ghuDocsDirShow();
+  ghuDocsDirShow(); ghxAdopt_();
+}
+/** ほかの画面（国保連・実績記録票のサイン・契約）が足すボタンを、「そのほか」と同じ並びに入れます */
+function ghxAdopt_() {
+  var box = document.getElementById('ghxTiles'); if (!box) return;
+  var move = function () {
+    var b2 = document.getElementById('ghxTiles'); if (!b2) return false;
+    ['ghkEntry', 'srvsEntry', 'ctEntry'].forEach(function (id) {
+      var b = document.getElementById(id); if (!b || b.parentNode === b2) return;
+      b.className = 'ghx-tile'; b.removeAttribute('style'); b2.appendChild(b);
+    });
+    return true;
+  };
+  move(); var n = 0, t = setInterval(function () { if (!move() || ++n > 20) clearInterval(t); }, 150);
 }
 function ghuDocsDirShow() { if (window.ghNative) window.ghNative.docsDir().then(function (d) { var e = document.getElementById('ghuDocsDir'); if (e) e.textContent = d; }); }
 async function ghuDocsDirPick() { await window.ghNative.pickDocsDir(); ghuDocsDirShow(); }
@@ -6015,7 +6054,22 @@ GHU_OFFICE_GO_.home = function () {};
   var s = document.createElement('style');
   s.textContent = '.ghu-doc{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center}.ghu-doc button{width:auto;margin:0}'
     + '.ghu-st{font-weight:800;border-radius:999px;padding:2px 10px;font-size:13px}.ghu-st.ok{background:#dcfce7;color:#15803d}.ghu-st.ng{background:#fee2e2;color:#b91c1c}'
-    + '.ghu-btns{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.ghu-btns button{margin:0}';
+    + '.ghu-btns{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.ghu-btns button{margin:0}'
+    + '.ghx .ghx-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}.ghx .ghx-head h2{margin:0}'
+    + '.ghx-prog{min-width:240px;font-size:14px}.ghx-bar{height:8px;border-radius:9px;background:#e5e7eb;margin-top:5px;overflow:hidden}.ghx-bar i{display:block;height:100%;background:#16a34a;border-radius:9px}'
+    + '.ghx h3{font-size:15px;margin:0 0 8px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.ghx h3 small{font-weight:400;color:#6b7280;font-size:12px}.ghx .ghx-h{margin-top:16px}'
+    + '.ghx-grid{display:grid;grid-template-columns:minmax(220px,1fr) 2.2fr;gap:16px;align-items:start}@media(max-width:820px){.ghx-grid{grid-template-columns:1fr}}'
+    + '.ghx-prep{display:grid;gap:8px}.ghx-prep button{margin:0;text-align:left;padding:10px 12px;display:flex;flex-direction:column;gap:2px;line-height:1.3}.ghx-prep small{color:#6b7280;font-weight:400}'
+    + '.ghx-list{border:1px solid #e5e7eb;border-radius:12px;overflow:hidden}'
+    + '.ghx-row{display:grid;grid-template-columns:26px 1fr auto auto 104px;gap:10px;align-items:center;padding:7px 10px;border-top:1px solid #eef0f3;background:#fff}.ghx-row:first-child{border-top:0}.ghx-row.ok{background:#f7fdf9}'
+    + '.ghx-no{width:22px;height:22px;border-radius:50%;background:#eef2ff;color:#3730a3;font-size:12px;font-weight:800;display:grid;place-items:center}.ghx-row.ok .ghx-no{background:#dcfce7;color:#15803d}'
+    + '.ghx-name{font-size:15px}.ghx-sub{color:#6b7280;font-size:13px;white-space:nowrap}.ghx-go{margin:0;width:100%;padding:6px 8px}'
+    + '@media(max-width:560px){.ghx-row{grid-template-columns:26px 1fr auto 84px}.ghx-sub{display:none}}'
+    + '.ghx-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}.ghx-tile{margin:0;display:flex;align-items:center;gap:8px;text-align:left;padding:9px 12px;font-size:14px}.ghx-tile span{font-size:18px}'
+    + '.ghx-dir{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px;padding:8px 12px;border:1px solid #e5e7eb;border-radius:12px;background:#f9fafb}.ghx-dir b{flex:1;min-width:200px;font-size:13px;word-break:break-all}.ghx-dir button{margin:0;width:auto;padding:5px 12px}'
+    + '.ghx-note{color:#6b7280;font-size:12px;margin-top:4px}'
+    + '.ghx-month{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.ghx-month button{margin:0;width:auto;padding:6px 10px}.ghx-month select{width:auto;margin:0;font-weight:700;font-size:15px;padding:6px 8px}'
+    + '.ghx-tag{background:#eef2ff;color:#3730a3;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}.ghx-month .ghx-back{font-size:12px;padding:5px 8px}';
   document.head.appendChild(s);
 })();
 
