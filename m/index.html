@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.17.0</title>
+  <title>GH DAILY REPORT v3.17.1</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.17.0<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.17.1<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -3210,7 +3210,7 @@ function monthlyExcelPage(){
   app('<div class="card">'
     + '<button onclick="bulkTextPage()">← まとめて文章入力へ戻る</button>'
     + '<h2>月ごとの出力</h2>'
-    + '<div class="notice">いつもの<b>業務日報の様式（1日1シート）</b>で、1か月ぶんを Excel（.xlsx）にしてこの端末にダウンロードします。ドライブの「業務日誌／R○年度」フォルダにも Excel を保存します。</div>'
+    + '<div class="notice">いつもの<b>業務日報の様式（1日1シート）</b>で、1か月ぶんを Excel（.xlsx）にします。' + (window.ghNative && window.ghNative.saveFile ? '書類の保存先の「業務日誌／R○年度」フォルダに保存します（ダウンロードはしません）。' : 'この端末にダウンロードし、ドライブの「業務日誌／R○年度」フォルダにも保存します。') + '</div>'
     + '<label>出力する月</label>'
     + '<input type="month" id="excel_month" value="' + ym + '">'
     + '<h3 style="margin-top:14px">日報に出す項目</h3>'
@@ -3242,6 +3242,14 @@ function ghWlExport(){
     .withSuccessHandler(function(r){
       GH_WL_BUSY_ = false;
       try{
+        var sv = r.saved || {};
+        if(sv.path){   // パソコン版：保存先のフォルダに入ったので、ダウンロードはしません
+          var dir = String(sv.path).replace(/[\\\/][^\\\/]*$/, '');
+          window.__ghWlDir = dir;
+          if(msg) msg.innerHTML = '<b>' + h(r.name) + '</b>（' + r.days + '日ぶん）を、保存先の「' + h(sv.folder) + '」フォルダに保存しました。'
+            + (window.ghNative && window.ghNative.openFolder ? ' <button type="button" style="width:auto;margin:4px 0 0;padding:4px 12px" onclick="window.ghNative.openFolder(window.__ghWlDir)">フォルダを開く</button>' : '');
+          return;
+        }
         var bin = atob(r.b64), bytes = new Uint8Array(bin.length);
         for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         var blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -3249,7 +3257,6 @@ function ghWlExport(){
         a.href = URL.createObjectURL(blob); a.download = r.name;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function(){ URL.revokeObjectURL(a.href); }, 60000);
-        var sv = r.saved || {};
         if(msg) msg.innerHTML = '<b>' + h(r.name) + '</b>（' + r.days + '日ぶん）をこの端末にダウンロードしました。'
           + (sv.xlsxUrl ? '<br>ドライブの「' + h(sv.folder) + '」にも保存しました：<a href="' + h(sv.xlsxUrl) + '" target="_blank">Excelを開く</a>'
              : sv.path ? '<br>パソコンの「' + h(sv.folder) + '」フォルダにも保存しました。'

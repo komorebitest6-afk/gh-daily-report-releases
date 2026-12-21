@@ -1,8 +1,8 @@
 {
- "version": "3.17.0",
+ "version": "3.17.1",
  "electron": "45.6.1",
- "asar": "app/app-3.17.0.asar",
- "asarSha256": "c2a7f2d900eac5774cbfd63c452ef8fcfd5fda09a034d3e751af28243e17d4bd",
- "notes": "事務のページは今月分から表示",
+ "asar": "app/app-3.17.1.asar",
+ "asarSha256": "56e18ac75a4947cccbb5ba902369c25ba624bfe6c2b79f003b7dd5aa35553bac",
+ "notes": "業務日報のExcelは保存先のフォルダに入れるだけに（ダウンロードしない）",
  "date": "2026-12-21"
 }
