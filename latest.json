@@ -1,8 +1,8 @@
 {
- "version": "3.17.4",
+ "version": "3.17.5",
  "electron": "45.6.1",
- "asar": "app/app-3.17.4.asar",
- "asarSha256": "d09a3a729c789f4874502a67437ebad3c9910cab1b95f495cd510dbb125ff048",
- "notes": "自動ログアウト（設定で時間を決める。最初は15分）",
+ "asar": "app/app-3.17.5.asar",
+ "asarSha256": "56b6c2075bb9b8e8f04682a1f89a7e3bf389d4deb937eedc7622a78cd93cc9ae",
+ "notes": "AI連携（設定でAPIキー登録）と、記録の画面の「AIで日報の文にする」",
  "date": "2026-12-21"
 }

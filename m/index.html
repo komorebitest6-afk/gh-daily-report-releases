@@ -2732,6 +2732,7 @@ function ghSettingsMenu(){
    {g:'データ',ic:'📁',cls:'d',t:'利用終了者の一覧',s:ended+'名',go:'endedResidentsPage()'},
    {g:'データ',ic:'🔐',cls:'d',t:'アカウント・事業所パスワード',s:'ログアウト・事業所パスワードの変更',go:'ghAccountPage()'},
    {g:'データ',ic:'⏱',cls:'d',t:'自動ログアウト',s:'操作がないときにログアウトするまでの時間',go:'ghAutoLogoutPage()'},
+   {g:'データ',ic:'🤖',cls:'d',t:'AI連携',s:'AIの機能を使うためのAPIキーの登録（管理者）',go:'ghAiSettingsPage()'},
    {g:'事業所',ic:'👥',cls:'d',t:'職員アカウント',s:'職員ごとのログインの追加・停止（管理者）',go:'ghStaffPage()'},
    {g:'事業所',ic:'📦',cls:'d',t:'前のアプリから移す',s:'GHAI・GH OFFICE・シフト管理のデータを入れる（管理者）',go:'ghMigratePage()'}
   ];
@@ -9571,6 +9572,211 @@ function ghAutoLogoutSave() {
   ghAlTouch_();
   document.getElementById('ghAlMsg').textContent = v ? ('保存しました。操作がないまま ' + v + ' 分たつと、自動でログアウトします。') : '保存しました。自動ではログアウトしません。';
 }
+
+// ===== AI連携（事業所ごとに自分のAPIキーを登録して使います） =====
+// ・APIキーは記録と同じく事業所パスワードで暗号化してクラウドに置きます（db.aiConfig）。登録・変更は管理者だけ。
+// ・AIに送るのは、その事業所の端末で開いた、その日のその方の分だけ。名前は「Aさん」などに置きかえて送ります。
+// ・「AI連携」でつながることを確かめるまでは、AIの機能の画面には入れません（ghAiGate）。
+// ・いつ・だれが・どの機能で送ったか（中身は残しません）を db.aiLog に残します。
+var GH_AI_MODELS = [['claude-haiku-5-5', '速い・安い（ふだんはこちら）'], ['claude-sonnet-5-5', 'ていねい（少し高い）']];
+function ghAiConf() { try { return (typeof db !== 'undefined' && db && db.aiConfig) || {}; } catch (e) { return {}; } }
+function ghAiReady() { var c = ghAiConf(); return !!(c.key && c.verifiedAt); }
+function ghAiIsAdmin_() { return (typeof ghIsAdmin === 'function') ? ghIsAdmin() : true; }
+
+/** AIの機能に入る前の関所：つながっていなければ、設定の案内の画面を出して止めます */
+function ghAiGate(go) {
+  if (ghAiReady()) { go(); return true; }
+  app('<div class="card"><h2>🤖 AIの機能</h2>'
+    + '<div class="warn"><b>AI連携の設定がまだのため、AIの機能は使えません。</b></div>'
+    + '<div class="notice">管理者が「設定」→「AI連携」でAPIキーを登録し、「つないで確かめる」で成功すると使えるようになります。</div>'
+    + (ghAiIsAdmin_() ? '<button class="primary" onclick="ghAiSettingsPage()">AI連携を設定する</button>' : '<div class="muted">設定できるのは管理者だけです。管理者に頼んでください。</div>')
+    + '<button onclick="home()">← トップへ戻る</button></div>');
+  return false;
+}
+
+/** 設定の画面 */
+function ghAiSettingsPage() {
+  var c = ghAiConf(), admin = ghAiIsAdmin_(), ready = ghAiReady();
+  var masked = c.key ? (String(c.key).slice(0, 10) + '…' + String(c.key).slice(-4)) : '';
+  var log = (db.aiLog || []).slice(0, 30).map(function (x) {
+    return '<tr><td>' + h(String(x.at || '').replace('T', ' ').slice(0, 16)) + '</td><td>' + h(x.who || '') + '</td><td>' + h(x.what || '') + '</td><td>' + h(x.chars || '') + '</td><td>' + (x.ok ? '○' : '×') + '</td></tr>';
+  }).join('');
+  app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>🤖 AI連携</h2>'
+    + (ready ? '<div class="ok"><b>つながっています。</b>（' + h(String(c.verifiedAt).slice(0, 10)) + ' に確認・' + h(c.by || '') + '）<br>使うAI：' + h(ghAiModelName_(c.model)) + '　キー：' + h(masked) + '</div>'
+      : '<div class="warn"><b>まだつながっていません。</b>APIキーを登録して「つないで確かめる」が成功するまで、AIの機能は使えません。</div>')
+    + '<div class="notice">AIは、日報の文章づくりなどの<b>下書き</b>を手伝います。できた文は必ず職員が読んで確かめてから使います。<br>'
+    + '・APIキーは事業所ごとに、Anthropic（Claude）の管理画面で作ったものを使います。キーは事業所パスワードで暗号化して保存し、ほかの事業所や販売元からは見えません。<br>'
+    + '・AIに送るのは、その日のその方の記録だけです。利用者さんの名前は「Aさん」などに置きかえて送ります。<br>'
+    + '・キーが漏れたときに困らないよう、Anthropicの管理画面で<b>月の上限額</b>を決めておいてください。漏れたら、その画面でキーを止めて作り直します。</div>'
+    + (admin
+      ? '<label>APIキー' + (c.key ? '（入れ直すときだけ入力）' : '') + '</label><input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-…">'
+        + '<label>使うAI</label><select id="aiModel">' + GH_AI_MODELS.map(function (m) { return '<option value="' + m[0] + '"' + ((c.model || GH_AI_MODELS[0][0]) === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select>'
+        + '<div class="toolbar"><button class="primary" onclick="ghAiConnect()">つないで確かめる</button>' + (c.key ? '<button class="red" onclick="ghAiRemove()">AI連携をやめる（キーを消す）</button>' : '') + '</div>'
+        + '<div id="aiMsg" class="muted"></div>'
+      : '<div class="muted">APIキーの登録・変更は管理者だけができます。</div>')
+    + '<h3 style="margin-top:16px">AIに送った記録（直近30件・中身は残していません）</h3>'
+    + (log ? '<div style="overflow-x:auto"><table><tr><th>日時</th><th>だれが</th><th>機能</th><th>文字数</th><th>結果</th></tr>' + log + '</table></div>' : '<div class="muted">まだありません。</div>')
+    + '</div>');
+}
+function ghAiModelName_(m) { var x = GH_AI_MODELS.filter(function (a) { return a[0] === m; })[0]; return x ? x[1] : (m || GH_AI_MODELS[0][1]); }
+function ghAiWho_() { try { return (window.GHBoot && GHBoot.Cloud && GHBoot.Cloud.userEmail && GHBoot.Cloud.userEmail()) || ''; } catch (e) { return ''; } }
+async function ghAiConnect() {
+  var msg = document.getElementById('aiMsg'), c = ghAiConf();
+  var key = String(document.getElementById('aiKey').value || '').trim() || c.key || '';
+  var model = document.getElementById('aiModel').value;
+  if (!key) { msg.textContent = 'APIキーを入れてください。'; return; }
+  if (!/^sk-ant-/.test(key)) { msg.textContent = 'Anthropic のAPIキー（sk-ant- で始まるもの）を入れてください。'; return; }
+  msg.textContent = 'つないで確かめています…';
+  try {
+    var t = await ghAiCall_({ key: key, model: model }, 'あなたは接続確認の相手です。', '「OK」とだけ返してください。', 20);
+    db.aiConfig = { provider: 'anthropic', key: key, model: model, verifiedAt: new Date().toISOString(), by: ghAiWho_() };
+    ghAiLog_('接続の確認', 10, true);
+    if (typeof save === 'function') save();
+    ghAiSettingsPage();
+    var m2 = document.getElementById('aiMsg'); if (m2) m2.textContent = 'つながりました（返事：' + String(t).slice(0, 20) + '）。AIの機能が使えるようになりました。';
+  } catch (e) {
+    msg.textContent = 'つながりませんでした：' + (e.message || e);
+  }
+}
+function ghAiRemove() {
+  if (!confirm('AI連携をやめて、登録したAPIキーを消しますか？\nAIの機能は使えなくなります（記録は消えません）。')) return;
+  delete db.aiConfig; if (typeof save === 'function') save(); ghAiSettingsPage();
+}
+function ghAiLog_(what, chars, ok) {
+  db.aiLog = [{ at: new Date().toISOString(), who: ghAiWho_(), what: what, chars: chars, ok: !!ok }].concat(db.aiLog || []).slice(0, 200);
+}
+
+/** Anthropic の API を呼びます（パソコン版・スマホ版とも、この端末から直接） */
+async function ghAiCall_(conf, system, user, maxTokens) {
+  var res;
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': conf.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: conf.model || GH_AI_MODELS[0][0], max_tokens: maxTokens || 1000, system: system, messages: [{ role: 'user', content: user }] })
+    });
+  } catch (e) { throw new Error('インターネットにつながっていないか、AIの会社に届きませんでした'); }
+  var j = null; try { j = await res.json(); } catch (e) {}
+  if (!res.ok) {
+    var m = (j && j.error && j.error.message) || ('エラー ' + res.status);
+    if (res.status === 401) m = 'APIキーが正しくありません（' + m + '）';
+    else if (res.status === 429) m = '使いすぎの制限か、上限額に届いています（' + m + '）';
+    else if (res.status === 404) m = '選んだAIが使えません（' + m + '）';
+    throw new Error(m);
+  }
+  return ((j && j.content) || []).map(function (b) { return b.text || ''; }).join('').trim();
+}
+
+/** 名前を「Aさん」「Bさん」…に置きかえます（本人はAさん。ほかの利用者さんも置きかえます） */
+function ghAiMasker_(rid) {
+  var list = [], map = [], abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  var rs = (typeof activeResidents === 'function' ? activeResidents() : (db.residents || [])).slice();
+  rs.sort(function (a, b) { return a.id === rid ? -1 : b.id === rid ? 1 : 0; });
+  rs.forEach(function (r, i) {
+    var tag = abc[i % 26] + 'さん', full = String(r.name || '').replace(/[\s　]*様$/, '').trim();
+    var names = [full, full.replace(/[\s　]/g, '')];
+    var sur = full.split(/[\s　]/)[0]; if (sur && sur.length >= 2 && sur !== full) names.push(sur);
+    names.filter(Boolean).sort(function (a, b) { return b.length - a.length; }).forEach(function (n) { list.push([n, tag]); });
+    map.push([tag, full]);
+  });
+  return {
+    mask: function (s) { s = String(s || ''); list.forEach(function (p) { s = s.split(p[0] + '様').join(p[1]).split(p[0] + 'さん').join(p[1]).split(p[0]).join(p[1]); }); return s; },
+    unmask: function (s) { s = String(s || ''); map.forEach(function (p) { s = s.split(p[0]).join(p[1] + '様'); }); return s; }
+  };
+}
+
+/* ---------- 機能1：日報の文章づくり（記録の画面の「日中」「夜間」） ---------- */
+var GH_AI_REPORT_SYSTEM = [
+  'あなたは障害福祉サービス（共同生活援助・グループホーム）の日報の文章を整える係です。',
+  '職員のメモと、その日のチェック項目をもとに、日報の「日中の様子」「夜間の様子」の文を作ります。',
+  '決まり：',
+  '・監査で読まれても問題のない、事実だけの落ち着いた文にする。推測や大げさな言い方、診断のような言い方はしない。',
+  '・利用者さんの動きは「〜される」「〜された」「〜と話されていた」の敬語で書く。',
+  '・メモにないことは足さない。メモにある出来事・言葉・時刻はすべて残す。',
+  '・1文は短く、文の終わりは「。」。日中は2〜4文程度。',
+  '・夜間のメモが空なら「特変なし。」とだけ書く。',
+  '・名前は「Aさん」などのまま使う（本人のことは主語を省いてよい）。',
+  '・見本：「日中は作業所へ通所される。帰宅後は居室にてパソコンで動画を視聴して過ごされる。」',
+  '答えは次のJSONだけを返す：{"day":"日中の文","night":"夜間の文"}'
+].join('\n');
+function ghAiReportStart(rid) {
+  ghAiGate(function () { ghAiReportRun_(rid); });
+}
+async function ghAiReportRun_(rid) {
+  var r = R(rid), rec = (db.records || {})[recordKey(rid, currentDate)] || {};
+  var dayNow = (document.getElementById('rec_day') || {}).value, nightNow = (document.getElementById('rec_night') || {}).value;
+  if (dayNow == null) dayNow = rec.day || ''; if (nightNow == null) nightNow = rec.night || '';
+  if (!String(dayNow).trim() && !String(nightNow).trim()) { alert('「日中」か「夜間」に、メモ（単語だけでもかまいません）を入れてから押してください。'); return; }
+  var mk = ghAiMasker_(rid), items = [];
+  try { recordItemsFor(rid).forEach(function (it) { var st = (rec.items || {})[it] || defStatus(it); if (st) items.push(itemLabel(it) + '：' + st); }); } catch (e) {}
+  var user = '日付：' + currentDate + '\n本人：Aさん\n'
+    + 'チェック項目：' + (items.join('、') || 'なし') + '\n'
+    + (rec.temp ? '体温：' + rec.temp + '℃\n' : '')
+    + '日中のメモ：' + mk.mask(dayNow || '（なし）') + '\n'
+    + '夜間のメモ：' + mk.mask(nightNow || '（なし）') + '\n';
+  ghAiBusy_(true);
+  var out = null;
+  try {
+    var txt = await ghAiCall_(ghAiConf(), GH_AI_REPORT_SYSTEM, user, 800);
+    var m = txt.match(/\{[\s\S]*\}/); out = JSON.parse(m ? m[0] : txt);
+    ghAiLog_('日報の文章づくり', user.length, true);
+  } catch (e) {
+    ghAiLog_('日報の文章づくり', user.length, false);
+    ghAiBusy_(false); if (typeof save === 'function') save();
+    alert('AIで文を作れませんでした：' + (e.message || e)); return;
+  }
+  ghAiBusy_(false); if (typeof save === 'function') save();
+  var day = mk.unmask(out.day || ''), night = mk.unmask(out.night || '') || '特変なし。';
+  ghAiPreview_(r.name, dayNow, nightNow, day, night, function (day, night) {
+    var d = document.getElementById('rec_day'), n = document.getElementById('rec_night');
+    if (d && n) { d.value = day; n.value = night; saveRecordText(rid); }
+    else { var x = ensureRecord(rid); x.day = day; x.night = night; autoUpdateReports(rid); }
+  });
+}
+function ghAiBusy_(on) {
+  var el = document.getElementById('ghAiBusy');
+  if (!on) { if (el) el.remove(); return; }
+  if (el) return;
+  el = document.createElement('div'); el.id = 'ghAiBusy';
+  el.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:9999;display:flex;align-items:center;justify-content:center';
+  el.innerHTML = '<div style="background:#fff;padding:20px 26px;border-radius:14px;font-size:16px">🤖 AIが文を作っています…</div>';
+  document.body.appendChild(el);
+}
+function ghAiPreview_(name, dayOld, nightOld, day, night, onOk) {
+  var el = document.createElement('div'); el.id = 'ghAiPrev';
+  el.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px';
+  el.innerHTML = '<div style="background:#fff;border-radius:14px;padding:18px;max-width:640px;width:100%;max-height:90vh;overflow:auto">'
+    + '<h3 style="margin-top:0">🤖 AIの下書き（' + h(name) + '）</h3>'
+    + '<div class="notice">内容が合っているか読んでから使ってください。直したいところは、使ったあと記録の欄で直せます。</div>'
+    + '<label>日中</label><textarea id="aiPvDay" style="min-height:90px">' + h(day) + '</textarea><div class="muted tiny">元のメモ：' + h(dayOld || '（なし）') + '</div>'
+    + '<label>夜間</label><textarea id="aiPvNight" style="min-height:60px">' + h(night) + '</textarea><div class="muted tiny">元のメモ：' + h(nightOld || '（なし）') + '</div>'
+    + '<div class="toolbar"><button class="primary" id="aiPvOk">この文にする</button><button id="aiPvNo">やめる（元のまま）</button></div></div>';
+  document.body.appendChild(el);
+  document.getElementById('aiPvNo').onclick = function () { el.remove(); };
+  document.getElementById('aiPvOk').onclick = function () {
+    var d2 = document.getElementById('aiPvDay').value, n2 = document.getElementById('aiPvNight').value;
+    el.remove(); onOk(d2, n2);
+  };
+}
+// 記録の画面に「AIで日報の文にする」ボタンを足します
+(function () {
+  if (typeof recordPage !== 'function') return;
+  var before = recordPage;
+  recordPage = function (rid) {
+    var r = before.apply(this, arguments);
+    try {
+      var d = document.getElementById('rec_memo');
+      if (d && !document.getElementById('ghAiRepBtn')) {
+        var b = document.createElement('button'); b.id = 'ghAiRepBtn'; b.type = 'button';
+        b.textContent = '🤖 AIで日報の文にする（日中・夜間）'; b.style.marginTop = '8px';
+        b.onclick = function () { ghAiReportStart(rid); };
+        d.insertAdjacentElement('afterend', b);
+        if (!ghAiReady()) { var s = document.createElement('div'); s.className = 'muted tiny'; s.textContent = 'AI連携の設定がまだのため使えません（管理者が「設定」→「AI連携」で設定します）'; b.insertAdjacentElement('afterend', s); }
+      }
+    } catch (e) {}
+    return r;
+  };
+})();
 </script></template>
 <script>// 自動でログアウトしたあと、ログイン画面に一言だけ出します（ログイン前の画面で動きます）
 setTimeout(function () {
