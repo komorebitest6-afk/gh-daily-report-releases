@@ -852,8 +852,8 @@ var GHMealRules = (function () {
   }
   function words(r) {
     var d = Number(r.d) || 0, t = String(r.t || '00:00'), h = Number(t.slice(0, 2)), m = t.slice(3, 5);
-    var tt = (t === '00:00') ? null : (h + '時' + (m !== '00' ? Number(m) + '分' : ''));
-    if (!tt) return (d <= 1 ? '前々日' : (d + 1) + '日前') + 'まで';   // 0:00 ＝ 前の日の終わりまで
+    var tt = (t === '00:00') ? null : (t === '23:59') ? '23:59' : (h + '時' + (m !== '00' ? Number(m) + '分' : ''));
+    if (!tt) return (d === 0 ? '前日' : d === 1 ? '前々日' : (d + 1) + '日前') + 'の23:59まで';   // 0:00 ＝ 前の日の終わり（23:59）まで
     return (d === 0 ? 'その日の' : d === 1 ? '前日の' : d + '日前の') + tt + 'まで';
   }
   /** 利用者さんの変更（mealSetMine と同じ判断）。戻り値：{ok, value, note} または {ok:false, msg} */

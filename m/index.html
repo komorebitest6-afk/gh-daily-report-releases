@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.16.6</title>
+  <title>GH DAILY REPORT v3.16.7</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.16.6<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.16.7<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -9020,8 +9020,8 @@ var GHMealRules = (function () {
   }
   function words(r) {
     var d = Number(r.d) || 0, t = String(r.t || '00:00'), h = Number(t.slice(0, 2)), m = t.slice(3, 5);
-    var tt = (t === '00:00') ? null : (h + '時' + (m !== '00' ? Number(m) + '分' : ''));
-    if (!tt) return (d <= 1 ? '前々日' : (d + 1) + '日前') + 'まで';   // 0:00 ＝ 前の日の終わりまで
+    var tt = (t === '00:00') ? null : (t === '23:59') ? '23:59' : (h + '時' + (m !== '00' ? Number(m) + '分' : ''));
+    if (!tt) return (d === 0 ? '前日' : d === 1 ? '前々日' : (d + 1) + '日前') + 'の23:59まで';   // 0:00 ＝ 前の日の終わり（23:59）まで
     return (d === 0 ? 'その日の' : d === 1 ? '前日の' : d + '日前の') + tt + 'まで';
   }
   /** 利用者さんの変更（mealSetMine と同じ判断）。戻り値：{ok, value, note} または {ok:false, msg} */
@@ -9321,8 +9321,8 @@ function ghMealSettingsPage() {
     + '<div class="muted tiny">事業所ごとに決めます。利用者さんの申込の締切、業者への伝え方、発注書・明細に使います。</div>'
     + '<label>食事の用意</label><select id="ms_mode"><option value="vendor"' + (S.mode !== 'self' ? ' selected' : '') + '>業者に頼む（配食など）</option><option value="self"' + (S.mode === 'self' ? ' selected' : '') + '>自分たちで作る</option></select>'
     + '<h3 style="margin-top:14px">締切（「何日前の何時まで」）</h3>'
-    + '<div class="muted tiny">0:00 は「その前の日の終わりまで」という意味です（例：前日 0:00 ＝ 前々日まで）。</div>'
-    + '<div style="overflow-x:auto"><table class="ghm-t ghm-rt"><tr><th></th><th>料金がかからずに<br>「無し」にできる</th><th>利用者さんが<br>変えられる</th><th>「払」から「有」に<br>戻せる</th><th>' + '業者へ数を確定<br>（自分たちで作るときは作る数が決まる）' + '</th></tr>' + rows + '</table></div>'
+    + '<div class="notice" style="margin:6px 0">時刻は「<b>前々日の 23:59</b>」のように、<b>23:59 で入れてください</b>。0:00 にすると「その前の日の23:59まで」という意味になり、まぎらわしくなります（例：「前日 0:00」＝「前々日 23:59」）。<br>表の下に、入れた締切を言葉にしたものが出るので、合っているか確かめてください。</div>'
+    + '<div style="overflow-x:auto"><table class="ghm-t ghm-rt"><tr><th></th><th>料金がかからずに<br>「無し」にできる</th><th>利用者さんが<br>変えられる</th><th>「払」から「有」に<br>戻せる</th><th>' + '業者へ数を確定<br>（自分たちで作るときは作る数が決まる）' + '</th></tr>' + rows + '</table></div>' + '<div id="mr_preview" class="tiny" style="margin:6px 0;line-height:1.8"></div>'
     + '<label>料金がかからない締切を過ぎて「無し」にしたとき</label><select id="ms_after"><option value="paid"' + (S.afterFree !== 'locked' ? ' selected' : '') + '>「払」（料金がかかる）として受け付ける</option><option value="locked"' + (S.afterFree === 'locked' ? ' selected' : '') + '>変えられない（事務所へ連絡）</option></select>'
     + '<h3 style="margin-top:14px">締切を早める期間（年末年始など）</h3><div id="ms_early">' + early + '</div><button onclick="ghMealEarlyAdd()" style="width:auto">＋ 期間を足す</button>'
     + '<h3 style="margin-top:14px">業者</h3>'
@@ -9335,6 +9335,17 @@ function ghMealSettingsPage() {
     + '<div><label style="font-weight:400"><input type="checkbox" id="ms_sr"' + (S.send.print ? ' checked' : '') + ' style="width:auto"> 発注書を印刷（FAXなど）</label></div>'
     + '<div><label style="font-weight:400"><input type="checkbox" id="ms_sm"' + (S.send.mail ? ' checked' : '') + ' style="width:auto"> メール（パソコンのメールソフトで作る）</label></div>'
     + '<div class="toolbar"><button class="green" onclick="ghMealSettingsSave()">保存</button></div></div>');
+  ghMealRulePreview();
+  document.querySelectorAll('[id^="mr_"]').forEach(function (el) { el.addEventListener('change', ghMealRulePreview); el.addEventListener('input', ghMealRulePreview); });
+}
+/** 入れた締切を言葉で見せます（例：朝食：料金がかからずに「無し」にできる…前々日の23:59まで） */
+function ghMealRulePreview() {
+  var box = document.getElementById('mr_preview'); if (!box) return;
+  var g = function (id) { var el = document.getElementById(id); return el ? el.value : ''; };
+  var K = [['free', '料金がかからずに「無し」にできる'], ['lock', '利用者さんが変えられる'], ['revive', '「払」から「有」に戻せる'], ['vendor', '業者へ数を確定']];
+  box.innerHTML = ['b', 'd'].map(function (w) {
+    return '<b>' + GHMealRules.NAME[w] + '</b>：' + K.map(function (k) { var r = { d: Number(g('mr_' + w + '_' + k[0] + '_d')) || 0, t: g('mr_' + w + '_' + k[0] + '_t') || '00:00' }; return k[1] + '…<b>' + ghMealEsc_(GHMealRules.words(r)) + '</b>'; }).join('　／　');
+  }).join('<br>');
 }
 function ghMealEarlyRow_(i, p) {
   p = p || {}; var e = ghMealEsc_;
