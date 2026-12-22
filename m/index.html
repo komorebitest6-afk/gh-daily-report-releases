@@ -9604,10 +9604,25 @@ function ghAiSettingsPage() {
   app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>🤖 AI連携</h2>'
     + (ready ? '<div class="ok"><b>つながっています。</b>（' + h(String(c.verifiedAt).slice(0, 10)) + ' に確認・' + h(c.by || '') + '）<br>使うAI：' + h(ghAiModelName_(c.model)) + '　キー：' + h(masked) + '</div>'
       : '<div class="warn"><b>まだつながっていません。</b>APIキーを登録して「つないで確かめる」が成功するまで、AIの機能は使えません。</div>')
-    + '<div class="notice">AIは、日報の文章づくりなどの<b>下書き</b>を手伝います。できた文は必ず職員が読んで確かめてから使います。<br>'
-    + '・APIキーは事業所ごとに、Anthropic（Claude）の管理画面で作ったものを使います。キーは事業所パスワードで暗号化して保存し、ほかの事業所や販売元からは見えません。<br>'
+    + '<div class="notice">AIは、日報の文章づくりなどの<b>下書き</b>を手伝います。できた文は必ず職員が読んで確かめてから使います。</div>'
+    + '<details open style="margin:10px 0"><summary><b>💴 料金について（アプリとは別にかかります）</b></summary><div class="warn" style="margin-top:6px">'
+    + '・AIの利用料は、このアプリの料金には<b>含まれていません</b>。AIの会社（Anthropic）に、事業所から<b>別に</b>支払います。<br>'
+    + '・料金は使った分だけかかります（「AIで日報の文にする」を押すたびに、送った文字の量に応じてかかります）。今の単価は Anthropic の料金のページで確かめてください。<br>'
+    + '・先にクレジット（前払いの残高）を買っておき、使った分がそこから引かれる形です。残高がなくなると、AIの機能は止まります（記録はふつうに使えます）。<br>'
+    + '・使いすぎを防ぐため、Anthropic の管理画面で<b>月の上限額</b>を必ず決めておいてください。'
+    + '</div></details>'
+    + '<details style="margin:10px 0"><summary><b>🔗 連携のしかた（はじめての方へ）</b></summary><ol style="margin:6px 0 0;line-height:1.8">'
+    + '<li>パソコンで Anthropic の管理画面（console.anthropic.com）を開き、事業所のメールアドレスでアカウントを作ります。</li>'
+    + '<li>「Billing（支払い）」で支払い方法を登録し、クレジットを買います（はじめは少額で足ります）。</li>'
+    + '<li>「Limits（上限）」で、月に使ってよい上限額を決めます。</li>'
+    + '<li>「API Keys」で「Create Key」を押し、名前（例：こもれび統合版）を付けてキーを作ります。表示された <b>sk-ant-</b> で始まる文字をコピーします（このときしか表示されません）。</li>'
+    + '<li>この画面の「APIキー」に貼り付け、使うAIを選んで「つないで確かめる」を押します。「つながっています」と出たら完了です。</li>'
+    + '</ol></details>'
+    + '<details style="margin:10px 0"><summary><b>🔒 データの守り方</b></summary><div class="notice" style="margin-top:6px">'
+    + '・APIキーは事業所パスワードで暗号化して保存し、ほかの事業所や販売元からは見えません。<br>'
     + '・AIに送るのは、その日のその方の記録だけです。利用者さんの名前は「Aさん」などに置きかえて送ります。<br>'
-    + '・キーが漏れたときに困らないよう、Anthropicの管理画面で<b>月の上限額</b>を決めておいてください。漏れたら、その画面でキーを止めて作り直します。</div>'
+    + '・キーが漏れたら、Anthropic の管理画面でそのキーを止めて作り直し、ここで入れ直してください。キーで見られるのはAIの利用だけで、記録は見られません。'
+    + '</div></details>'
     + (admin
       ? '<label>APIキー' + (c.key ? '（入れ直すときだけ入力）' : '') + '</label><input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-…">'
         + '<label>使うAI</label><select id="aiModel">' + GH_AI_MODELS.map(function (m) { return '<option value="' + m[0] + '"' + ((c.model || GH_AI_MODELS[0][0]) === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select>'
@@ -9771,7 +9786,13 @@ function ghAiPreview_(name, dayOld, nightOld, day, night, onOk) {
         b.textContent = '🤖 AIで日報の文にする（日中・夜間）'; b.style.marginTop = '8px';
         b.onclick = function () { ghAiReportStart(rid); };
         d.insertAdjacentElement('afterend', b);
-        if (!ghAiReady()) { var s = document.createElement('div'); s.className = 'muted tiny'; s.textContent = 'AI連携の設定がまだのため使えません（管理者が「設定」→「AI連携」で設定します）'; b.insertAdjacentElement('afterend', s); }
+        var s = document.createElement('div'); s.id = 'ghAiRepNote'; s.className = 'muted tiny'; s.style.cssText = 'margin-top:4px;line-height:1.7';
+        s.innerHTML = (ghAiReady() ? '' : '<b style="color:#b45309">AI連携の設定がまだのため使えません（管理者が「設定」→「AI連携」で設定します）</b><br>')
+          + '<b>⚠ AIを使うときの注意</b><br>'
+          + '・AIの文は<b>下書き</b>です。事実と違うことが書かれることがあるので、必ず読んで確かめてから「この文にする」を押してください。<br>'
+          + '・メモに、住所・電話番号・病名・受給者証番号など、日報にいらない個人の情報は書かないでください（名前は自動で置きかえて送ります）。<br>'
+          + '・押すたびに、AIの利用料（アプリとは<b>別料金</b>）がかかります。同じ日に何度も押さないようにしてください。';
+        b.insertAdjacentElement('afterend', s);
       }
     } catch (e) {}
     return r;

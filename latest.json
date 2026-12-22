@@ -1,8 +1,8 @@
 {
- "version": "3.17.5",
+ "version": "3.17.6",
  "electron": "45.6.1",
- "asar": "app/app-3.17.5.asar",
- "asarSha256": "56b6c2075bb9b8e8f04682a1f89a7e3bf389d4deb937eedc7622a78cd93cc9ae",
- "notes": "AI連携（設定でAPIキー登録）と、記録の画面の「AIで日報の文にする」",
- "date": "2026-12-21"
+ "asar": "app/app-3.17.6.asar",
+ "asarSha256": "986873bf5030361d08a2d0375d2a87dfd9a22793572c2bea66b9b41db9c9aa27",
+ "notes": "AI連携の画面に料金・連携のしかたの説明、日報のAIボタンの下に注意を表示",
+ "date": "2026-12-23"
 }
