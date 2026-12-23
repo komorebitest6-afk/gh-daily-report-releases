@@ -5098,6 +5098,110 @@ loadFromGoogleAtStartup();
       home();
     });
   </script>
+<script>
+/* ===== 他施設利用：利用開始日・終了日と「この日から変える」 =====
+   ・予定ごとに「利用開始日」「利用終了日」を持ちます。その期間の外の日には出しません。
+   ・登録ずみの予定の曜日などを変えるときは「この変更を反映する日」を決めます。
+     その日より前は前の予定のまま残し、その日からは新しい予定にします（前の週の予定が変わらないように）。 */
+(function () {
+  if (typeof ghExternalOccurs_v42 === 'function') {
+    var occBefore = ghExternalOccurs_v42;
+    ghExternalOccurs_v42 = function (s, day) {
+      if (s && s.startDate && day < s.startDate) return false;
+      if (s && s.endDate && day > s.endDate) return false;
+      return occBefore.apply(this, arguments);
+    };
+  }
+  var GH_EXT_KEYS_ = ['type', 'name', 'weekdays', 'frequency', 'anchorDate', 'monthWeek', 'startTime', 'endTime', 'kinmuNurse'];
+  function addDay_(d, n) { var p = String(d).split('-').map(Number), x = new Date(p[0], p[1] - 1, p[2] + n); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
+  function fmt_(d) { return d ? String(d).replace(/-/g, '/') : ''; }
+  function period_(s) { return (s.startDate || s.endDate) ? '（' + (s.startDate ? fmt_(s.startDate) : '') + '〜' + (s.endDate ? fmt_(s.endDate) : '') + '）' : ''; }
+  window.ghExtPeriodText_ = period_;
+
+  if (typeof externalServiceForm === 'function') {
+    var formBefore = externalServiceForm;
+    externalServiceForm = function (rid, sid) {
+      var res = formBefore.apply(this, arguments);
+      try {
+        var r = R(rid), s = ((r && r.externalServices) || []).find(function (x) { return x.id === sid; }) || {};
+        var btn = Array.prototype.filter.call(document.querySelectorAll('#app button'), function (b) { return /saveExternalService/.test(b.getAttribute('onclick') || ''); })[0];
+        if (btn && !document.getElementById('ext_start_date')) {
+          var today = (typeof todayISO === 'function') ? todayISO() : currentDate;
+          var box = document.createElement('div');
+          box.innerHTML = '<div class="grid"><label>利用開始日<input type="date" id="ext_start_date" value="' + h(s.startDate || (sid ? '' : today)) + '"></label>'
+            + '<label>利用終了日（やめるとき）<input type="date" id="ext_end_date" value="' + h(s.endDate || '') + '"></label></div>'
+            + '<div class="muted tiny">利用開始日より前の日、利用終了日より後の日には、この予定は出ません。来週から始まる予定は、来週の日付を入れてください。' + (sid ? '利用開始日が空のときは「前から利用している」扱いです。' : '') + '</div>'
+            + (sid ? '<div class="notice" style="margin-top:8px"><label style="margin:0">この変更を反映する日</label><input type="date" id="ext_change_from" value="' + h(today) + '">'
+              + '<div class="muted tiny">曜日・時間・種類などを変えたとき、<b>この日より前の予定は前のまま残し</b>、この日から新しい内容にします。前の分もまとめて直したいときは、利用開始日（または空欄）と同じ日にしてください。</div></div>' : '');
+          btn.parentNode.insertBefore(box, btn);
+        }
+      } catch (e) { console.error(e); }
+      return res;
+    };
+  }
+
+  if (typeof saveExternalService === 'function') {
+    var saveBefore = saveExternalService;
+    saveExternalService = function (rid, sid) {
+      var r = R(rid); if (!r) return;
+      var g = function (id) { var el = document.getElementById(id); return el ? el.value : ''; };
+      var start = g('ext_start_date'), end = g('ext_end_date'), from = g('ext_change_from');
+      if (start && end && end < start) return alert('利用終了日が利用開始日より前になっています');
+      var old = sid ? JSON.parse(JSON.stringify((r.externalServices || []).find(function (x) { return x.id === sid; }) || null)) : null;
+      var countBefore = (r.externalServices || []).length;
+      var realAlert = window.alert; window.alert = function () {};
+      var res;
+      try { res = saveBefore.apply(this, arguments); } finally { window.alert = realAlert; }
+      var list = r.externalServices || [];
+      var saved = sid ? list.find(function (x) { return x.id === sid; }) : (list.length > countBefore ? list[list.length - 1] : null);
+      if (!saved) return res;   // 入力の不足などで保存されなかったとき（元の処理がお知らせ済み）
+      var msg = '他施設利用情報を保存しました';
+      var changed = old && GH_EXT_KEYS_.some(function (k) { return JSON.stringify(old[k]) !== JSON.stringify(saved[k]); });
+      if (old && changed && from && from > (old.startDate || '0000-00-00')) {
+        // 前の内容は「変更の前の日」まで残し、新しい内容は変更の日から始めます
+        var oldEnd = old.endDate || '', prev = old; prev.endDate = addDay_(from, -1);
+        if (oldEnd && oldEnd < prev.endDate) prev.endDate = oldEnd;
+        saved.id = 'ext_' + Date.now(); saved.startDate = from; saved.endDate = (end && end >= from) ? end : '';
+        var i = list.findIndex(function (x) { return x === saved; }); list.splice(i, 0, prev);
+        // 変更の日以後の「この日だけ休み」は、新しい予定に引き継ぎます
+        var ex = db.externalServiceExceptions || {};
+        Object.keys(ex).forEach(function (k) { var p = k.split('|'); if (p[0] === String(rid) && p[1] === String(sid) && p[2] >= from) { ex[p[0] + '|' + saved.id + '|' + p[2]] = ex[k]; delete ex[k]; } });
+        msg = '保存しました。' + fmt_(prev.endDate) + ' までは前の内容のまま、' + fmt_(from) + ' から新しい内容になります。';
+      } else {
+        saved.startDate = start || ''; saved.endDate = end || '';
+      }
+      save();
+      alert(msg);
+      externalServiceResidentPage(rid);
+      return res;
+    };
+  }
+
+  if (typeof externalServiceResidentPage === 'function') {
+    var pageBefore = externalServiceResidentPage;
+    externalServiceResidentPage = function (rid) {
+      var res = pageBefore.apply(this, arguments);
+      try {
+        var r = R(rid), list = (r && r.externalServices) || [], today = (typeof todayISO === 'function') ? todayISO() : currentDate;
+        var items = Array.prototype.filter.call(document.querySelectorAll('#app .list'), function (el) { return /externalServiceForm/.test(el.innerHTML); });
+        items.forEach(function (el, i) {
+          var s = list[i]; if (!s) return;
+          var p = period_(s);
+          var over = s.endDate && s.endDate < today, future = s.startDate && s.startDate > today;
+          if (p || over || future) {
+            var sp = document.createElement('span'); sp.className = 'muted tiny';
+            sp.style.cssText = 'display:inline-block;margin-left:6px;' + (over ? 'color:#94a3b8' : future ? 'color:#1d4ed8' : '');
+            sp.textContent = (over ? '終了 ' : future ? 'これから ' : '') + (p || '');
+            var b = el.querySelector('b'); if (b) b.insertAdjacentElement('afterend', sp);
+            if (over) el.style.opacity = '.6';
+          }
+        });
+      } catch (e) { console.error(e); }
+      return res;
+    };
+  }
+})();
+</script>
 <script>// ===== アカウント・事業所パスワード（新しく足した画面） =====
 function ghAccountPage(){
   var C=window.GHBoot&&window.GHBoot.Cloud, f=C?C.facilityInfo():{};

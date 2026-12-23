@@ -4067,6 +4067,8 @@ function kinmuNurseDays_(ym) {
       if (v === '無' || v === '休') return false;
       return (r.externalServices || []).some(function (sv) {
         if (!flagged(r, sv)) return false;
+        if (sv.startDate && d < sv.startDate) return false;   // 利用開始日より前・利用終了日より後は数えません
+        if (sv.endDate && d > sv.endDate) return false;
         if ((sv.weekdays || []).map(Number).indexOf(wd) < 0) return false;
         if (ex[r.id + '|' + sv.id + '|' + d]) return false;
         var f = sv.frequency || 'weekly';

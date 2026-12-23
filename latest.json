@@ -1,8 +1,8 @@
 {
- "version": "3.17.6",
+ "version": "3.17.7",
  "electron": "45.6.1",
- "asar": "app/app-3.17.6.asar",
- "asarSha256": "986873bf5030361d08a2d0375d2a87dfd9a22793572c2bea66b9b41db9c9aa27",
- "notes": "AI連携の画面に料金・連携のしかたの説明、日報のAIボタンの下に注意を表示",
+ "asar": "app/app-3.17.7.asar",
+ "asarSha256": "ff82c55f3b86c5cb358284ebcc77ffb4a02b9f889cd773ecf442c708728a5c49",
+ "notes": "他施設利用に利用開始日・終了日と「この日から変える」",
  "date": "2026-12-23"
 }
