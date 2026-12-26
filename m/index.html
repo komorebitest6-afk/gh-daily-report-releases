@@ -1405,12 +1405,13 @@ function ghWeeklyTimelineHtml(){
       var items=[];
       (db.schedules||[]).filter(function(s){return s.date===day&&String(s.residentId||'')===String(person.id)}).forEach(function(s){items.push({time:s.time||'99:99',html:ghTimelineEventHtml(s)})});
       ghExternalEventsForDay(person.id,day).forEach(function(s){items.push({time:s.startTime||'99:98',html:ghExternalEventHtml(person.id,s,day)})});
+      if(person.id&&typeof ghAwayTagHtml_==='function'){var aw=ghAwayTagHtml_(person.id,day);if(aw)items.push({time:'00:00',html:aw});}   // 外泊・入院の日（記録から）
       items.sort(function(a,b){return a.time.localeCompare(b.time)});
       return '<td>'+(items.length?items.map(function(x){return x.html}).join(''):'<div class="gh-week-empty">－</div>')+'</td>';
     }).join('');
     return '<tr><td>'+h(person.name)+'</td>'+cells+'</tr>';
   }).join('');
-  return '<div class="card"><h2>利用者別・週間タイムライン</h2><div class="notice">他施設の定期予定を押すと、その日だけ「休み」の斜線表示にできます。</div><div class="gh-week-nav"><button onclick="ghMoveTimelineWeek(-1)">← 前の週</button><button onclick="ghResetTimelineWeek()">今週</button><strong>'+h(start)+' ～ '+h(end)+'</strong><button onclick="ghMoveTimelineWeek(1)">次の週 →</button></div><div class="gh-week-wrap"><table class="gh-week-table"><thead>'+head+'</thead><tbody>'+body+'</tbody></table></div></div>';
+  return '<div class="card"><h2>利用者別・週間タイムライン</h2><div class="notice">他施設の定期予定を押すと、その日だけ「休み」の斜線表示にできます。記録で「外泊」「入院」にした日は、🏠外泊・🏥入院と出ます。</div><div class="gh-week-nav"><button onclick="ghMoveTimelineWeek(-1)">← 前の週</button><button onclick="ghResetTimelineWeek()">今週</button><strong>'+h(start)+' ～ '+h(end)+'</strong><button onclick="ghMoveTimelineWeek(1)">次の週 →</button></div><div class="gh-week-wrap"><table class="gh-week-table"><thead>'+head+'</thead><tbody>'+body+'</tbody></table></div></div>';
 }
 </script>
 
@@ -10227,7 +10228,23 @@ function ghstGo() { ghNav('manual'); ghstShow(); window.scrollTo(0, 0); }
   });
   try { ghstTab_(); } catch (e) { console.error(e); }   // もう手順の画面を開いていたとき
 })();
-</script></template>
+</script>
+<style>
+.gh-away-event{cursor:default;font-weight:700}
+.gh-away-event.out{background:#fff7ed!important;border-color:#fdba74!important;color:#9a3412}
+.gh-away-event.hosp{background:#fef2f2!important;border-color:#fca5a5!important;color:#991b1b}
+</style>
+<script>
+/* ===== 週間タイムラインに外泊・入院を出します（その日の記録の「外泊」「入院」から） ===== */
+function ghAwayTagHtml_(rid,day){
+  var it=(((db.records||{})[day+'_'+rid]||{}).items)||{};
+  var out=[];
+  if(String(it['入院']||'')==='入院')out.push('<div class="gh-week-event gh-away-event hosp" title="この日の記録で「入院」になっています">🏥 入院</div>');
+  if(String(it['外泊']||'')==='外泊')out.push('<div class="gh-week-event gh-away-event out" title="この日の記録で「外泊」になっています">🏠 外泊</div>');
+  return out.join('');
+}
+</script>
+</template>
 <script>// 自動でログアウトしたあと、ログイン画面に一言だけ出します（ログイン前の画面で動きます）
 setTimeout(function () {
   try {

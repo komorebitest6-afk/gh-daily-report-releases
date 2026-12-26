@@ -1,8 +1,8 @@
 {
- "version": "3.19.3",
+ "version": "3.19.4",
  "electron": "45.6.1",
- "asar": "app/app-3.19.3.asar",
- "asarSha256": "7be19c3afeb69d784a7a055bb482dd8ce86403f0bcbe6d1cb54304a99837620f",
- "notes": "備品管理：毎日の在庫確認に変更、「前回と同じ」ボタンを追加",
+ "asar": "app/app-3.19.4.asar",
+ "asarSha256": "6af520d65d8e62bb958b5fee366c262acd093cff8bea1bcd1b137de09236c60e",
+ "notes": "週間タイムラインに外泊・入院を表示",
  "date": "2026-12-26"
 }
