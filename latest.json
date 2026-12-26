@@ -1,8 +1,8 @@
 {
- "version": "3.19.0",
+ "version": "3.19.1",
  "electron": "45.6.1",
- "asar": "app/app-3.19.0.asar",
- "asarSha256": "72ccb72ef51723a1dda191149626ae4d95f2f966d24aa1ca48a0cc5720d7cf1c",
- "notes": "備品管理：建物ごとの一覧と、昨日の時点の在庫数が見られます",
+ "asar": "app/app-3.19.1.asar",
+ "asarSha256": "e1f8fe618729d24ecb1a53e1e8eb73ca7f0d8c58dbe024cf0c4404d9a9ba35b0",
+ "notes": "日報の書き方を、業務手順からまとめて文章入力の画面へ移動",
  "date": "2026-12-26"
 }

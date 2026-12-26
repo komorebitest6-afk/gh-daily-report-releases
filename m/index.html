@@ -4689,15 +4689,6 @@ function mnRender() {
   ${mnMainFlowHtml(shift, pick('main', shift.key), roomHtml, sup)}
   ${common.length ? mnGroupHtml('全勤務共通', common) : ''}
 
-  <div class="card">
-    <h3>日報の書き方</h3>
-    <div class="notice">
-      利用者が<b>どこで何をして、どういう様子だったか</b>、<b>どのようなことを言っていたか</b>、
-      <b>不安や不満はないか</b>を書いてください。<br>
-      「日中は居室で過ごされる」「作業へ行かれる」だけでは日報になりません。細かく書いてください。
-    </div>
-  </div>
-
   ${remainHtml}
   `);
 
@@ -5010,6 +5001,7 @@ function bulkTextPage() {
   app('<div class="card"><button onclick="bulkRecordPage()">← まとめて記録</button>'
     + '<h2>まとめて文章入力</h2>'
     + '<div class="notice">全員ぶんの日中・夜間・備考をこの画面で書けます。入力すると自動で保存されます。</div>'
+    + '<div class="notice" style="margin-top:8px"><b>日報の書き方</b><br>利用者が<b>どこで何をして、どういう様子だったか</b>、<b>どのようなことを言っていたか</b>、<b>不安や不満はないか</b>を書いてください。<br>「日中は居室で過ごされる」「作業へ行かれる」だけでは日報になりません。細かく書いてください。</div>'
     + '<label>日付</label><input type="date" value="' + h(currentDate) + '" onchange="currentDate=this.value;bulkTextPage()"></div>'
     + rows
     + '<div class="card"><h3>月単位Excel出力</h3>'
