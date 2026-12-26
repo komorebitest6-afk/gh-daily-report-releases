@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.18.0</title>
+  <title>GH DAILY REPORT v3.19.0</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.18.0<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.19.0<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -9906,13 +9906,14 @@ async function ghMealSettingsSave() {
 
 /* ===== 手順の画面の「備品管理」：各居室の備品チェック =====
    ・早番・日勤・遅番の横に「備品管理」のボタンを出し、押すと備品チェックだけを出します
-   ・部屋ごとに、品目の残りの数を書きます。1週間（月〜日）で1回ぶんです
+   ・部屋ごとに、品目の残りの数を書きます。1週間（月〜日）に1回は確かめます
+   ・建物ごとの一覧（品目×部屋）でも書けます。数の隣に、昨日の時点の数を出します
    ・1個より少なくなった品目には △ が付き、「買う物」とトップページに出ます。買う前に利用者へ告知したことも残します
    ・品目は部屋ごとに足したり消したりできます。部屋も足したり消したりできます
    ・部屋は、登録してある建物と利用者の部屋番号から自動で並びます（事業所ごとの部屋はここに書きません）
      建物の名前に Ⅰ・Ⅱ などが入っているときは「Ⅱ101」のように付けます
    ・本番GHAI（追加機能）にも同じ画面があります（appsscript-patches/stock-check-ghai.js）
-   保存先：db.stockRooms（部屋と品目。直した部屋だけ）／ db.stockChecks（キーは「週の月曜日_部屋」、中身は 品目→残りの数） */
+   保存先：db.stockRooms（部屋と品目。直した部屋だけ）／ db.stockChecks（キーは「書いた日_部屋」、中身は 品目→残りの数。その日に書いた分だけ） */
 if (typeof DB_MAP_KEYS !== 'undefined') ['stockRooms', 'stockChecks'].forEach(function (k) { if (DB_MAP_KEYS.indexOf(k) < 0) DB_MAP_KEYS.push(k); });   // 部屋ごとに1件ずつ保存します
 var GHST_ITEMS = [['tp', 'トイレットペーパー'], ['tcl', 'トイレ用洗剤'], ['tsh', 'トイレシート'], ['tws', 'トイレ掃除シート'], ['deo', '消臭剤、芳香剤'], ['bath', '風呂洗剤'], ['dish', '食器洗剤'],
   ['spg', '食器用スポンジ'], ['net', '流しのネット'], ['kp', 'キッチンペーパー、ふきん'], ['tis', 'ティッシュ'], ['flr', 'フローリングシート'], ['vin', 'ビニール袋'], ['gom', 'ゴミ袋']];
@@ -9935,7 +9936,7 @@ function ghstAuto_() {
   return out.sort(function (x, y) { return ord.indexOf(x[1]) - ord.indexOf(y[1]) || (x[0] < y[0] ? -1 : 1); });
 }
 var GHST_LOW = 1;   // 残りがこの数より少なくなったら △
-var GHST_ = { room: '', edit: false, rooms: false, tab: false };   // tab：「備品管理」を開いているか
+var GHST_ = { room: '', edit: false, rooms: false, tab: false, list: null, idx: null };   // tab：「備品管理」を開いているか
 
 function ghstWeek_(day) {   // その週の月曜日
   var d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
@@ -9955,58 +9956,72 @@ function ghstRooms_() {
 function ghstGi_(r) { var g = ghstGroups_(), i = g.indexOf(r.group); return i < 0 ? g.length - 1 : i; }
 function ghstRoom_(id) { return ghstRooms_().filter(function (r) { return r.id === id; })[0] || null; }
 function ghstSaveRoom_(r) { db.stockRooms = db.stockRooms || {}; db.stockRooms[r.id] = JSON.parse(JSON.stringify(r)); save(); }
-function ghstKey_(rid) { return ghstWeek_(currentDate) + '_' + rid; }
-function ghstBox_(rid) { return (db.stockChecks || {})[ghstKey_(rid)] || {}; }
-function ghstLeft_(r) { var b = ghstBox_(r.id); return r.items.filter(function (it) { return b[it.id] === undefined; }).length; }
-/** その週までで、いちばん新しい残りの数。{ n, key（どの週の記録か）, told } */
-function ghstLast_(rid, k, day, before) {
-  var wk = ghstWeek_(day), all = db.stockChecks || {}, best = '';
-  Object.keys(all).forEach(function (key) {
-    if (key.slice(11) !== rid || all[key][k] === undefined) return;
-    var w = key.slice(0, 10); if ((before ? w < wk : w <= wk) && key > best) best = key;
-  });
-  return best ? { n: Number(all[best][k]), key: best, told: all[best][k + '_told'] || '' } : null;
+function ghstAdd_(day, n) { var d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function ghstKey_(rid) { return currentDate + '_' + rid; }
+/** その日までで、いちばん新しい残りの数。{ n, key（いつの記録か）, told } */
+function ghstLast_(rid, k, day) {
+  var all = db.stockChecks || {};
+  if (!GHST_.idx) { GHST_.idx = {}; Object.keys(all).sort().reverse().forEach(function (key) { var r = key.slice(11); (GHST_.idx[r] = GHST_.idx[r] || []).push(key); }); }   // 部屋ごとに新しい順
+  var keys = GHST_.idx[rid] || [];
+  for (var i = 0; i < keys.length; i++) {
+    var b = all[keys[i]]; if (keys[i].slice(0, 10) > day || !b || b[k] === undefined) continue;
+    return { n: Number(b[k]), key: keys[i], told: b[k + '_told'] || '' };
+  }
+  return null;
 }
-function ghstLow_(day) {   // 少なくなっている物
+/** 今週書いた数（まだなら null） */
+function ghstCur_(rid, k) { var l = ghstLast_(rid, k, currentDate); return l && l.key.slice(0, 10) >= ghstWeek_(currentDate) ? l : null; }
+/** 先週までの数 */
+function ghstPrev_(rid, k) { return ghstLast_(rid, k, ghstAdd_(ghstWeek_(currentDate), -1)); }
+/** 「昨日 3」の文字 */
+function ghstYest_(rid, k) { var l = ghstLast_(rid, k, ghstAdd_(currentDate, -1)); return (currentDate === todayISO() ? '昨日 ' : '前日 ') + (l ? (l.n < GHST_LOW ? '△' : '') + l.n : '－'); }
+function ghstLeft_(r) { return r.items.filter(function (it) { return !ghstCur_(r.id, it.id); }).length; }
+/** 少なくなっている物 */
+function ghstLow_(day) {
   var out = [];
   ghstRooms_().forEach(function (r) { r.items.forEach(function (it) { var l = ghstLast_(r.id, it.id, day); if (l && l.n < GHST_LOW) out.push({ r: r, it: it, n: l.n, key: l.key, told: l.told }); }); });
   return out;
 }
 
-function ghstOpen(i) { var r = ghstRooms_()[i]; if (!r) return; GHST_.room = GHST_.room === r.id ? '' : r.id; GHST_.edit = false; ghstDraw(); }
-function ghstSet_(k, n) {
-  var rid = GHST_.room, v = n === '' ? undefined : n, was = ghstLast_(rid, k, currentDate);
+function ghstOpen(i) { var r = ghstRooms_()[i]; if (!r) return; GHST_.room = GHST_.room === r.id ? '' : r.id; GHST_.list = ''; GHST_.edit = false; ghstDraw(); }
+function ghstList(i) { var g = ghstNames_()[i]; GHST_.list = GHST_.list === g ? '' : g; GHST_.room = ''; GHST_.edit = false; ghstDraw(); }
+function ghstSet_(rid, k, n) {
+  var v = n === '' ? undefined : n, was = ghstLast_(rid, k, currentDate), key = ghstKey_(rid);
   db.stockChecks = db.stockChecks || {};
-  var box = Object.assign({}, ghstBox_(rid));
+  var box = Object.assign({}, db.stockChecks[key]);
   if (v === undefined) { delete box[k]; delete box[k + '_told']; }
   else { box[k] = v; if (v < GHST_LOW) { if (was && was.n < GHST_LOW && was.told) box[k + '_told'] = was.told; } else delete box[k + '_told']; }   // 足りたら、告知の印も消します
-  if (Object.keys(box).length) db.stockChecks[ghstKey_(rid)] = box; else delete db.stockChecks[ghstKey_(rid)];
-  save(); ghstRefresh_(k);
+  if (Object.keys(box).length) db.stockChecks[key] = box; else delete db.stockChecks[key];
+  GHST_.idx = null; save(); ghstRefresh_(k);
 }
-function ghstInput(k, el) {
+/** ri：部屋の番号（一覧で書いたとき）。なければ、開いている部屋 */
+function ghstInput(k, el, ri) {
+  var r = ri === undefined ? ghstRoom_(GHST_.room) : ghstRooms_()[ri]; if (!r) return;
+  var show = function () { var c = ghstCur_(r.id, k); el.value = c ? c.n : ''; };
   var t = String(el.value || '').trim().replace(/[０-９．]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); });
-  if (t !== '' && !/^\d+(\.\d+)?$/.test(t)) { alert('残りの数を、数字で入れてください（例：2、0.5）。'); var b = ghstBox_(GHST_.room)[k]; el.value = b === undefined ? '' : b; return; }
-  ghstSet_(k, t === '' ? '' : Number(t)); el.value = t === '' ? '' : Number(t);
+  if (t !== '' && !/^\d+(\.\d+)?$/.test(t)) { alert('残りの数を、数字で入れてください（例：2、0.5）。'); show(); return; }
+  ghstSet_(r.id, k, t === '' ? '' : Number(t)); show();
+  if (ri !== undefined) el.parentNode.classList.toggle('low', el.value !== '' && Number(el.value) < GHST_LOW);
 }
 function ghstStep(k, d) {
-  var b = ghstBox_(GHST_.room)[k], l = ghstLast_(GHST_.room, k, currentDate, true), base = b !== undefined ? b : (l ? l.n : 0), n = Math.max(0, Math.round((base + d) * 100) / 100);
-  ghstSet_(k, n); var el = document.getElementById('ghst_n_' + k); if (el) el.value = n;
+  var rid = GHST_.room, l = ghstCur_(rid, k) || ghstPrev_(rid, k), n = Math.max(0, Math.round(((l ? l.n : 0) + d) * 100) / 100);
+  ghstSet_(rid, k, n); var el = document.getElementById('ghst_n_' + k); if (el) el.value = n;
 }
 /** まだ書いていない品目を、前回と同じ数にします。 */
 function ghstSame() {
   var r = ghstRoom_(GHST_.room); if (!r) return;
-  r.items.forEach(function (it) { if (ghstBox_(r.id)[it.id] === undefined) { var l = ghstLast_(r.id, it.id, currentDate, true); if (l) ghstSet_(it.id, l.n); } });
+  r.items.forEach(function (it) { if (!ghstCur_(r.id, it.id)) { var l = ghstPrev_(r.id, it.id); if (l) ghstSet_(r.id, it.id, l.n); } });
   ghstDraw();
 }
 function ghstTold(key, k) {
   var box = Object.assign({}, (db.stockChecks || {})[key]);
   if (box[k + '_told']) delete box[k + '_told']; else box[k + '_told'] = todayISO();
-  db.stockChecks[key] = box; save(); ghstDraw();
+  db.stockChecks[key] = box; GHST_.idx = null; save(); ghstDraw();
 }
 /** 数を書いたとき、書いている欄はそのままで、まわりの表示だけ直します。 */
 function ghstRefresh_(k) {
-  var m = document.getElementById('ghst_k_' + k), v = ghstBox_(GHST_.room)[k];
-  if (m) m.textContent = v !== undefined && v < GHST_LOW ? '△' : '';
+  var m = document.getElementById('ghst_k_' + k), c0 = m && ghstCur_(GHST_.room, k);
+  if (m) m.textContent = c0 && c0.n < GHST_LOW ? '△' : '';
   ghstRooms_().forEach(function (r, i) { var c = document.getElementById('ghst_c_' + i); if (c) { c.innerHTML = ghstChipIn_(r); c.classList.toggle('ok', !!r.items.length && !ghstLeft_(r)); } });
   var cnt = document.querySelector('#ghstBox .gh-cnt'); if (cnt) cnt.textContent = ghstCnt_();
   clearTimeout(GHST_.t); GHST_.t = setTimeout(function () { var b = document.getElementById('ghstBuy'); if (b) b.innerHTML = ghstBuyHtml_(); }, 250);
@@ -10053,19 +10068,19 @@ function ghstDelRoom(i) {
 }
 
 function ghstRoomHtml_(r) {
-  var b = ghstBox_(r.id), html = '<div class="ghst-room"><div class="ghst-rh"><h4>' + h(r.name) + (r.note ? '（' + h(r.note) + '）' : '') + '</h4>'
+  var html = '<div class="ghst-room"><div class="ghst-rh"><h4>' + h(r.name) + (r.note ? '（' + h(r.note) + '）' : '') + '</h4>'
     + '<button type="button" class="ghst-s" onclick="ghstEdit()">' + (GHST_.edit ? '✓ 直し終わる' : '品目を足す・消す') + '</button></div>';
   html += r.items.map(function (it) {
     var btn = GHST_.edit ? '<button type="button" class="ghst-del" onclick="ghstDelItem(\'' + it.id + '\')">削除</button>'
       : (function () {
-          var v = b[it.id], l = ghstLast_(r.id, it.id, currentDate, true), nm = h(it.name);
+          var c = ghstCur_(r.id, it.id), v = c ? c.n : undefined, l = ghstPrev_(r.id, it.id), nm = h(it.name);
           return '<b class="ghst-k" id="ghst_k_' + it.id + '">' + (v !== undefined && v < GHST_LOW ? '△' : '') + '</b><button type="button" class="ghst-m" aria-label="' + nm + 'を1つ減らす" onclick="ghstStep(\'' + it.id + '\',-1)">−</button>'
             + '<input class="ghst-n" id="ghst_n_' + it.id + '" inputmode="decimal" aria-label="' + nm + 'の残りの数" placeholder="' + (l ? '前回' + l.n : '数') + '" value="' + (v === undefined ? '' : v) + '" onchange="ghstInput(\'' + it.id + '\',this)">'
             + '<button type="button" class="ghst-m" aria-label="' + nm + 'を1つ増やす" onclick="ghstStep(\'' + it.id + '\',1)">＋</button>';
         })();
-    return '<div class="ghst-row"><span>' + h(it.name) + '</span><div>' + btn + '</div></div>';
+    return '<div class="ghst-row"><span>' + h(it.name) + (GHST_.edit ? '' : ' <small class="ghst-y">' + ghstYest_(r.id, it.id) + '</small>') + '</span><div>' + btn + '</div></div>';
   }).join('') || '<div class="muted">品目がありません。「品目を足す・消す」から足してください。</div>';
-  if (!GHST_.edit && r.items.some(function (it) { return b[it.id] === undefined && ghstLast_(r.id, it.id, currentDate, true); })) html += '<button type="button" class="ghst-s" style="margin-top:8px!important" onclick="ghstSame()">残りは前回と同じ</button>';
+  if (!GHST_.edit && r.items.some(function (it) { return !ghstCur_(r.id, it.id) && ghstPrev_(r.id, it.id); })) html += '<button type="button" class="ghst-s" style="margin-top:8px!important" onclick="ghstSame()">残りは前回と同じ</button>';
   if (GHST_.edit) {
     var gone = GHST_ITEMS.concat([GHST_BUG]).filter(function (x) { return !r.items.some(function (it) { return it.name === x[1]; }); });
     html += '<div class="ghst-add"><input id="ghst_new" aria-label="足す品目" placeholder="足す品目（例：電池）"><button type="button" onclick="ghstAddItem()">＋ 足す</button></div>'
@@ -10073,7 +10088,26 @@ function ghstRoomHtml_(r) {
   }
   return html + '</div>';
 }
+/** 部屋のある建物の名前 */
+function ghstNames_() { var rs = ghstRooms_(), gs = ghstGroups_(); return gs.filter(function (g, i) { return rs.some(function (r) { return ghstGi_(r) === i || (i === gs.length - 1 && ghstGi_(r) > i); }); }); }
+/** 建物の一覧（たて：品目、よこ：部屋）。数の隣に昨日の数を出します。 */
+function ghstListHtml_(g) {
+  var gs = ghstGroups_(), cols = [], names = [];
+  ghstRooms_().forEach(function (r, i) { if (gs[Math.min(ghstGi_(r), gs.length - 1)] === g) cols.push({ r: r, i: i }); });
+  cols.forEach(function (c) { c.r.items.forEach(function (it) { if (names.indexOf(it.name) < 0) names.push(it.name); }); });
+  return '<div class="ghst-room"><h4>' + h(g) + 'の一覧</h4><div class="muted">左が今の数、右の小さい字が' + (currentDate === todayISO() ? '昨日' : '前の日') + 'の時点の数です。部屋の名前を押すと、その部屋だけを開きます。</div><div class="ghst-sc"><table class="ghst-t"><thead><tr><th>品目</th>'
+    + cols.map(function (c) { return '<th><button type="button" class="ghst-s" onclick="ghstOpen(' + c.i + ')">' + h(c.r.name) + '</button></th>'; }).join('') + '</tr></thead><tbody>'
+    + names.map(function (n) {
+        return '<tr><th>' + h(n) + '</th>' + cols.map(function (c) {
+          var it = c.r.items.filter(function (x) { return x.name === n; })[0]; if (!it) return '<td class="no">／</td>';
+          var cur = ghstCur_(c.r.id, it.id), l = ghstPrev_(c.r.id, it.id);
+          return '<td><div class="ghst-c' + (cur && cur.n < GHST_LOW ? ' low' : '') + '"><input inputmode="decimal" aria-label="' + h(c.r.name + ' ' + n) + 'の残りの数" placeholder="' + (l ? '前' + l.n : '') + '" value="' + (cur ? cur.n : '') + '" onchange="ghstInput(\'' + it.id + '\',this,' + c.i + ')"><small class="ghst-y">' + ghstYest_(c.r.id, it.id) + '</small></div></td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div></div>';
+}
 function ghstHtml_() {
+  GHST_.idx = null;
+  var gn = ghstNames_(); if (GHST_.list === null || (GHST_.list && gn.indexOf(GHST_.list) < 0)) GHST_.list = GHST_.room ? '' : (gn[0] || null);   // はじめは、いちばん上の建物の一覧
   var rooms = ghstRooms_(), wk = ghstWeek_(currentDate), groups = ghstGroups_();
   var chips = groups.map(function (g) {
     var list = rooms.map(function (r, i) {
@@ -10081,14 +10115,14 @@ function ghstHtml_() {
       var left = ghstLeft_(r), all = r.items.length && !left;
       return '<span class="ghst-rc"><button type="button" class="ghst-chip' + (GHST_.room === r.id ? ' on' : '') + (all ? ' ok' : '') + '" aria-expanded="' + (GHST_.room === r.id) + '" id="ghst_c_' + i + '" onclick="ghstOpen(' + i + ')">' + ghstChipIn_(r) + '</button>' + (GHST_.rooms ? '<button type="button" class="ghst-del" aria-label="' + h(r.name) + 'を消す" onclick="ghstDelRoom(' + i + ')">削除</button>' : '') + '</span>';
     }).join('');
-    return list ? '<div class="ghst-g"><b>' + h(g) + '</b><div class="ghst-chips">' + list + '</div></div>' : '';
+    return list ? '<div class="ghst-g"><b>' + h(g) + '</b> <button type="button" class="ghst-s ghst-lb' + (GHST_.list === g ? ' on' : '') + '" aria-pressed="' + (GHST_.list === g) + '" onclick="ghstList(' + gn.indexOf(g) + ')">一覧で見る</button><div class="ghst-chips">' + list + '</div></div>' : '';
   }).join('');
   var cur = GHST_.room ? ghstRoom_(GHST_.room) : null;
   return '<div class="card"><h3>備品チェック（各居室）<span class="gh-cnt">' + ghstCnt_() + '</span></h3>'
-    + '<div class="muted">' + ghstMd_(wk) + '〜' + ghstMd_(wk, 6) + ' の週のぶん。部屋を押して、残りの数を書きます。1個より少ないと △ が付き、トップページに出ます（使いかけは 0.5 など）。</div>' + (chips || '<div class="notice">部屋がまだありません。建物と利用者の部屋番号を登録すると自動で並びます。「部屋を足す・消す」でも足せます。</div>')
+    + '<div class="muted">' + ghstMd_(wk) + '〜' + ghstMd_(wk, 6) + ' の週のぶん。「一覧で見る」か部屋を押して、残りの数を書きます。1個より少ないと △ が付き、トップページに出ます（使いかけは 0.5 など）。</div>' + (chips || '<div class="notice">部屋がまだありません。建物と利用者の部屋番号を登録すると自動で並びます。「部屋を足す・消す」でも足せます。</div>')
     + '<button type="button" class="ghst-s" onclick="ghstRoomsEdit()">' + (GHST_.rooms ? '✓ 直し終わる' : '部屋を足す・消す') + '</button>'
     + (GHST_.rooms ? '<div class="ghst-add"><input id="ghst_rname" aria-label="足す部屋" placeholder="足す部屋（例：101）"><select id="ghst_rgroup" aria-label="建物">' + groups.map(function (g) { return '<option>' + h(g) + '</option>'; }).join('') + '</select><button type="button" onclick="ghstAddRoom()">＋ 足す</button></div>' : '')
-    + (cur ? ghstRoomHtml_(cur) : '')
+    + (cur ? ghstRoomHtml_(cur) : (GHST_.list ? ghstListHtml_(GHST_.list) : ''))
     + '<div id="ghstBuy">' + ghstBuyHtml_() + '</div>'
     + '</div>';
 }
@@ -10105,6 +10139,7 @@ function ghstTab_() {
 function ghstShow() { GHST_.tab = true; mnRender(); }
 /** トップページのいちばん上に、少なくなっている備品を出します。 */
 function ghstHome_() {
+  GHST_.idx = null;
   var old = document.getElementById('ghstHome'); if (old) old.remove();
   var app_ = document.getElementById('app'), low = ghstLow_(todayISO()); if (!app_ || !low.length) return;
   var by = {}, names = [];
@@ -10118,7 +10153,7 @@ function ghstGo() { ghNav('manual'); ghstShow(); window.scrollTo(0, 0); }
 (function () {
   if (typeof window.mnRender !== 'function' || window.mnRender.__ghst) return;
   var css = document.createElement('style');
-  css.textContent = '#ghstBox h3{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 8px}#ghstBox h3 .gh-cnt{font-size:13px;font-weight:700;color:#64748b}#ghstTab.on{background:#b45309;border-color:#b45309}#ghstTab.on small{color:#fff}.ghst-g{margin:10px 0}.ghst-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.ghst-rc{display:inline-flex;align-items:center;gap:4px}'
+  css.textContent = '#ghstBox .ghst-lb.on{background:#4f46e5;border-color:#4f46e5;color:#fff}.ghst-y{font-size:12px;font-weight:600;color:#475569;white-space:nowrap}.ghst-sc{overflow-x:auto;margin-top:8px}.ghst-t{border-collapse:separate;border-spacing:0;width:auto;min-width:100%}.ghst-t th,.ghst-t td{border:0;border-bottom:1px solid #e2e8f0;padding:5px 6px;text-align:left;vertical-align:middle;background:#fff}.ghst-t tbody th,.ghst-t thead th:first-child{position:sticky;left:0;z-index:1;width:112px;min-width:112px;max-width:150px;font-size:13px;white-space:normal}.ghst-t td.no{color:#94a3b8;text-align:center}.ghst-c{display:flex;align-items:center;gap:5px;border-radius:8px;padding:2px}.ghst-c.low{background:#fef3c7}.ghst-c.low::before{content:"△";color:#b45309;font-weight:900}#ghstBox .ghst-c input{width:52px;height:42px;margin:0;padding:3px;text-align:center;font-size:16px;font-weight:800;box-sizing:border-box}#ghstBox h3{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 8px}#ghstBox h3 .gh-cnt{font-size:13px;font-weight:700;color:#64748b}#ghstTab.on{background:#b45309;border-color:#b45309}#ghstTab.on small{color:#fff}.ghst-g{margin:10px 0}.ghst-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.ghst-rc{display:inline-flex;align-items:center;gap:4px}'
     + '#ghstBox button{width:auto;margin:0;cursor:pointer}#ghstBox .ghst-chip{border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:10px;padding:8px 12px;font-size:15px;font-weight:800;min-height:44px}.ghst-chip small{margin-left:6px;font-weight:600;font-size:12px}'
     + '#ghstBox .ghst-chip.ok{background:#dcfce7;border-color:#16a34a;color:#166534}#ghstBox .ghst-chip.on{outline:3px solid #4f46e5;outline-offset:1px}'
     + '#ghstBox .ghst-s{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}'
