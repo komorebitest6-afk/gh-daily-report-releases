@@ -1,8 +1,8 @@
 {
- "version": "3.17.7",
+ "version": "3.18.0",
  "electron": "45.6.1",
- "asar": "app/app-3.17.7.asar",
- "asarSha256": "ff82c55f3b86c5cb358284ebcc77ffb4a02b9f889cd773ecf442c708728a5c49",
- "notes": "他施設利用に利用開始日・終了日と「この日から変える」",
- "date": "2026-12-23"
+ "asar": "app/app-3.18.0.asar",
+ "asarSha256": "39e1eadffa330b7c5d31b5a04b6684e84be5fb3043d13834308e8b915abcd0ca",
+ "notes": "手順に「備品管理」：各居室の備品の数を書き、1個より少ないとトップに出ます",
+ "date": "2026-12-26"
 }

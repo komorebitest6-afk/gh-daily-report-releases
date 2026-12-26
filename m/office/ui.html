@@ -2192,75 +2192,6 @@ function fixBtnSync_() {
 var openMBeforeFix_ = openM;
 openM = function (t) { var r = openMBeforeFix_.apply(this, arguments); try { fixBtnSync_(); } catch (e) {} return r; };
 </script>
-
-<style>
-/* ===== 食事提供予定：だれの列か分かりやすく（利用者ごとに色分け・区切り線・なぞると十字に色） ===== */
-.meal-tbl thead th.mn{font-size:14px;padding:6px 8px;letter-spacing:.5px}
-.meal-tbl thead th.mn.mg1,.meal-tbl thead th.mw.mg1{background:#2b6cb0}
-.meal-tbl td.mg1{background-image:linear-gradient(rgba(43,108,176,.09),rgba(43,108,176,.09))}
-.meal-tbl .mgL{border-left:3px solid #64748b !important}
-.meal-tbl td.mcol-hl{background-image:linear-gradient(rgba(245,158,11,.28),rgba(245,158,11,.28)) !important}
-.meal-tbl thead th.mcol-hl{background:#f59e0b !important;color:#111 !important}
-.meal-tbl tbody tr.mrow-hl td{background-color:#e0f2fe !important}
-.meal-tbl tbody tr.mrow-hl td.mday{background:#bae6fd !important}
-#mealToast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#173b67;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;z-index:50;box-shadow:0 4px 16px #0003;pointer-events:none;transition:opacity .25s}
-#mealToast b{color:#fde68a}
-</style>
-<script>
-(function () {
-  if (typeof mealRender !== 'function' || typeof mealCycle !== 'function') return;
-  var renderBefore = mealRender;
-  mealRender = function () { var r = renderBefore.apply(this, arguments); try { mealDecorate_(); } catch (e) { console.error(e); } return r; };
-  var cycleBefore = mealCycle;
-  mealCycle = function (btn, date, rid, w) {
-    var r = cycleBefore.apply(this, arguments);
-    try { mealToast_(rid, date, w, mealGet_(date, rid, w)); } catch (e) {}
-    return r;
-  };
-})();
-/** 利用者ごとの2列に印を付けます（色分け・区切り線・ボタンに名前の説明・なぞったときの十字の色） */
-function mealDecorate_() {
-  var t = document.querySelector('#officeMealPage .meal-tbl'); if (!t || !t.tHead) return;
-  var rs = MEAL_UI.residents || [], h0 = t.tHead.rows[0], h1 = t.tHead.rows[1], groups = [];
-  var mark = function (c, i, first) { if (!c) return; c.setAttribute('data-g', i); if (i % 2) c.classList.add('mg1'); if (first) c.classList.add('mgL'); (groups[i] = groups[i] || []).push(c); };
-  var wk = ['日', '月', '火', '水', '木', '金', '土'];
-  rs.forEach(function (r, i) {
-    var th = h0.cells[2 + i]; if (th) th.classList.add('mn');
-    mark(th, i, true);
-    [h1.cells[2 * i], h1.cells[2 * i + 1]].forEach(function (c, j) { if (c) c.classList.add('mw'); mark(c, i, j === 0); });
-  });
-  Array.prototype.forEach.call(t.tBodies[0].rows, function (tr, ri) {
-    var d = ri + 1, ym = MEAL_UI.ym, dt = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, d);
-    rs.forEach(function (r, i) {
-      [tr.cells[2 + 2 * i], tr.cells[3 + 2 * i]].forEach(function (c, j) {
-        mark(c, i, j === 0);
-        var b = c && c.querySelector('button'); if (b) b.title = r.name + '　' + (dt.getMonth() + 1) + '/' + d + '(' + wk[dt.getDay()] + ')　' + (j ? '夕' : '朝');
-      });
-    });
-  });
-  var cur = -1, curRow = null;
-  var clear = function () { if (cur >= 0) (groups[cur] || []).forEach(function (c) { c.classList.remove('mcol-hl'); }); if (curRow) curRow.classList.remove('mrow-hl'); cur = -1; curRow = null; };
-  t.addEventListener('mouseover', function (e) {
-    var c = e.target.closest('td,th'); if (!c || !t.contains(c)) return;
-    var g = c.getAttribute('data-g'), tr = c.parentNode;
-    var inBody = tr.parentNode === t.tBodies[0];
-    if (g === null) { clear(); if (inBody) { tr.classList.add('mrow-hl'); curRow = tr; } return; }
-    g = Number(g);
-    if (g !== cur) { if (cur >= 0) (groups[cur] || []).forEach(function (x) { x.classList.remove('mcol-hl'); }); (groups[g] || []).forEach(function (x) { x.classList.add('mcol-hl'); }); cur = g; }
-    if (curRow !== tr) { if (curRow) curRow.classList.remove('mrow-hl'); curRow = inBody ? tr : null; if (curRow) curRow.classList.add('mrow-hl'); }
-  });
-  t.addEventListener('mouseleave', clear);
-}
-/** 押したあとに「だれの・何日の・朝か夕か」を下に出します（押し間違いにすぐ気づけるように） */
-function mealToast_(rid, date, w, v) {
-  var r = (MEAL_UI.residents || []).filter(function (x) { return x.id === rid; })[0]; if (!r) return;
-  var wk = ['日', '月', '火', '水', '木', '金', '土'], dt = new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)));
-  var el = document.getElementById('mealToast');
-  if (!el) { el = document.createElement('div'); el.id = 'mealToast'; document.body.appendChild(el); }
-  el.innerHTML = '<b>' + h(r.name) + '</b>　' + (dt.getMonth() + 1) + '月' + dt.getDate() + '日(' + wk[dt.getDay()] + ')　' + (w === 'b' ? '朝' : '夕') + ' → <b>' + mealLabel_(v) + '</b>';
-  el.style.opacity = '1'; clearTimeout(el._t); el._t = setTimeout(function () { el.style.opacity = '0'; }, 2500);
-}
-</script>
 </body></html>
 
 <script>
@@ -2369,4 +2300,73 @@ function supHideRows_() {
     openM = function () { var r = openMBeforeSup_.apply(this, arguments); try { supHideRows_(); } catch (e) {} return r; };
   }
 })();
+</script>
+
+<style>
+/* ===== 食事提供予定：だれの列か分かりやすく（利用者ごとに色分け・区切り線・なぞると十字に色） ===== */
+.meal-tbl thead th.mn{font-size:14px;padding:6px 8px;letter-spacing:.5px}
+.meal-tbl thead th.mn.mg1,.meal-tbl thead th.mw.mg1{background:#2b6cb0}
+.meal-tbl td.mg1{background-image:linear-gradient(rgba(43,108,176,.09),rgba(43,108,176,.09))}
+.meal-tbl .mgL{border-left:3px solid #64748b !important}
+.meal-tbl td.mcol-hl{background-image:linear-gradient(rgba(245,158,11,.28),rgba(245,158,11,.28)) !important}
+.meal-tbl thead th.mcol-hl{background:#f59e0b !important;color:#111 !important}
+.meal-tbl tbody tr.mrow-hl td{background-color:#e0f2fe !important}
+.meal-tbl tbody tr.mrow-hl td.mday{background:#bae6fd !important}
+#mealToast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#173b67;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;z-index:50;box-shadow:0 4px 16px #0003;pointer-events:none;transition:opacity .25s}
+#mealToast b{color:#fde68a}
+</style>
+<script>
+(function () {
+  if (typeof mealRender !== 'function' || typeof mealCycle !== 'function') return;
+  var renderBefore = mealRender;
+  mealRender = function () { var r = renderBefore.apply(this, arguments); try { mealDecorate_(); } catch (e) { console.error(e); } return r; };
+  var cycleBefore = mealCycle;
+  mealCycle = function (btn, date, rid, w) {
+    var r = cycleBefore.apply(this, arguments);
+    try { mealToast_(rid, date, w, mealGet_(date, rid, w)); } catch (e) {}
+    return r;
+  };
+})();
+/** 利用者ごとの2列に印を付けます（色分け・区切り線・ボタンに名前の説明・なぞったときの十字の色） */
+function mealDecorate_() {
+  var t = document.querySelector('#officeMealPage .meal-tbl'); if (!t || !t.tHead) return;
+  var rs = MEAL_UI.residents || [], h0 = t.tHead.rows[0], h1 = t.tHead.rows[1], groups = [];
+  var mark = function (c, i, first) { if (!c) return; c.setAttribute('data-g', i); if (i % 2) c.classList.add('mg1'); if (first) c.classList.add('mgL'); (groups[i] = groups[i] || []).push(c); };
+  var wk = ['日', '月', '火', '水', '木', '金', '土'];
+  rs.forEach(function (r, i) {
+    var th = h0.cells[2 + i]; if (th) th.classList.add('mn');
+    mark(th, i, true);
+    [h1.cells[2 * i], h1.cells[2 * i + 1]].forEach(function (c, j) { if (c) c.classList.add('mw'); mark(c, i, j === 0); });
+  });
+  Array.prototype.forEach.call(t.tBodies[0].rows, function (tr, ri) {
+    var d = ri + 1, ym = MEAL_UI.ym, dt = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, d);
+    rs.forEach(function (r, i) {
+      [tr.cells[2 + 2 * i], tr.cells[3 + 2 * i]].forEach(function (c, j) {
+        mark(c, i, j === 0);
+        var b = c && c.querySelector('button'); if (b) b.title = r.name + '　' + (dt.getMonth() + 1) + '/' + d + '(' + wk[dt.getDay()] + ')　' + (j ? '夕' : '朝');
+      });
+    });
+  });
+  var cur = -1, curRow = null;
+  var clear = function () { if (cur >= 0) (groups[cur] || []).forEach(function (c) { c.classList.remove('mcol-hl'); }); if (curRow) curRow.classList.remove('mrow-hl'); cur = -1; curRow = null; };
+  t.addEventListener('mouseover', function (e) {
+    var c = e.target.closest('td,th'); if (!c || !t.contains(c)) return;
+    var g = c.getAttribute('data-g'), tr = c.parentNode;
+    var inBody = tr.parentNode === t.tBodies[0];
+    if (g === null) { clear(); if (inBody) { tr.classList.add('mrow-hl'); curRow = tr; } return; }
+    g = Number(g);
+    if (g !== cur) { if (cur >= 0) (groups[cur] || []).forEach(function (x) { x.classList.remove('mcol-hl'); }); (groups[g] || []).forEach(function (x) { x.classList.add('mcol-hl'); }); cur = g; }
+    if (curRow !== tr) { if (curRow) curRow.classList.remove('mrow-hl'); curRow = inBody ? tr : null; if (curRow) curRow.classList.add('mrow-hl'); }
+  });
+  t.addEventListener('mouseleave', clear);
+}
+/** 押したあとに「だれの・何日の・朝か夕か」を下に出します（押し間違いにすぐ気づけるように） */
+function mealToast_(rid, date, w, v) {
+  var r = (MEAL_UI.residents || []).filter(function (x) { return x.id === rid; })[0]; if (!r) return;
+  var wk = ['日', '月', '火', '水', '木', '金', '土'], dt = new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)));
+  var el = document.getElementById('mealToast');
+  if (!el) { el = document.createElement('div'); el.id = 'mealToast'; document.body.appendChild(el); }
+  el.innerHTML = '<b>' + h(r.name) + '</b>　' + (dt.getMonth() + 1) + '月' + dt.getDate() + '日(' + wk[dt.getDay()] + ')　' + (w === 'b' ? '朝' : '夕') + ' → <b>' + mealLabel_(v) + '</b>';
+  el.style.opacity = '1'; clearTimeout(el._t); el._t = setTimeout(function () { el.style.opacity = '0'; }, 2500);
+}
 </script>

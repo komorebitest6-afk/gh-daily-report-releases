@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.17.1</title>
+  <title>GH DAILY REPORT v3.18.0</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.17.1<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.18.0<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -3283,6 +3283,111 @@ function ghWlExport(){
     .exportMonthlyWorkLogXlsx(ym, opts);
 }
 </script>
+<script>
+/* ===== 他施設利用：利用開始日・終了日と「この日から変える」 =====
+   ・予定ごとに「利用開始日」「利用終了日」を持ちます。その期間の外の日には出しません。
+   ・登録ずみの予定の曜日などを変えるときは「この変更を反映する日」を決めます。
+     その日より前は前の予定のまま残し、その日からは新しい予定にします（前の週の予定が変わらないように）。 */
+(function () {
+  if (typeof ghExternalOccurs_v42 === 'function') {
+    var occBefore = ghExternalOccurs_v42;
+    ghExternalOccurs_v42 = function (s, day) {
+      if (s && s.startDate && day < s.startDate) return false;
+      if (s && s.endDate && day > s.endDate) return false;
+      return occBefore.apply(this, arguments);
+    };
+  }
+  var GH_EXT_KEYS_ = ['type', 'name', 'weekdays', 'frequency', 'anchorDate', 'monthWeek', 'startTime', 'endTime', 'kinmuNurse'];
+  function addDay_(d, n) { var p = String(d).split('-').map(Number), x = new Date(p[0], p[1] - 1, p[2] + n); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
+  function fmt_(d) { return d ? String(d).replace(/-/g, '/') : ''; }
+  function period_(s) { return (s.startDate || s.endDate) ? '（' + (s.startDate ? fmt_(s.startDate) : '') + '〜' + (s.endDate ? fmt_(s.endDate) : '') + '）' : ''; }
+  window.ghExtPeriodText_ = period_;
+
+  if (typeof externalServiceForm === 'function') {
+    var formBefore = externalServiceForm;
+    externalServiceForm = function (rid, sid) {
+      var res = formBefore.apply(this, arguments);
+      try {
+        var r = R(rid), s = ((r && r.externalServices) || []).find(function (x) { return x.id === sid; }) || {};
+        var btn = Array.prototype.filter.call(document.querySelectorAll('#app button'), function (b) { return /saveExternalService/.test(b.getAttribute('onclick') || ''); })[0];
+        if (btn && !document.getElementById('ext_start_date')) {
+          var today = (typeof todayISO === 'function') ? todayISO() : currentDate;
+          var box = document.createElement('div');
+          box.innerHTML = '<div class="grid"><label>利用開始日<input type="date" id="ext_start_date" value="' + h(s.startDate || (sid ? '' : today)) + '"></label>'
+            + '<label>利用終了日（やめるとき）<input type="date" id="ext_end_date" value="' + h(s.endDate || '') + '"></label></div>'
+            + '<div class="muted tiny">利用開始日より前の日、利用終了日より後の日には、この予定は出ません。来週から始まる予定は、来週の日付を入れてください。' + (sid ? '利用開始日が空のときは「前から利用している」扱いです。' : '') + '</div>'
+            + (sid ? '<div class="notice" style="margin-top:8px"><label style="margin:0">この変更を反映する日</label><input type="date" id="ext_change_from" value="' + h(today) + '">'
+              + '<div class="muted tiny">曜日・時間・種類などを変えたとき、<b>この日より前の予定は前のまま残し</b>、この日から新しい内容にします。前の分もまとめて直したいときは、利用開始日（または空欄）と同じ日にしてください。</div></div>' : '');
+          btn.parentNode.insertBefore(box, btn);
+        }
+      } catch (e) { console.error(e); }
+      return res;
+    };
+  }
+
+  if (typeof saveExternalService === 'function') {
+    var saveBefore = saveExternalService;
+    saveExternalService = function (rid, sid) {
+      var r = R(rid); if (!r) return;
+      var g = function (id) { var el = document.getElementById(id); return el ? el.value : ''; };
+      var start = g('ext_start_date'), end = g('ext_end_date'), from = g('ext_change_from');
+      if (start && end && end < start) return alert('利用終了日が利用開始日より前になっています');
+      var old = sid ? JSON.parse(JSON.stringify((r.externalServices || []).find(function (x) { return x.id === sid; }) || null)) : null;
+      var countBefore = (r.externalServices || []).length;
+      var realAlert = window.alert; window.alert = function () {};
+      var res;
+      try { res = saveBefore.apply(this, arguments); } finally { window.alert = realAlert; }
+      var list = r.externalServices || [];
+      var saved = sid ? list.find(function (x) { return x.id === sid; }) : (list.length > countBefore ? list[list.length - 1] : null);
+      if (!saved) return res;   // 入力の不足などで保存されなかったとき（元の処理がお知らせ済み）
+      var msg = '他施設利用情報を保存しました';
+      var changed = old && GH_EXT_KEYS_.some(function (k) { return JSON.stringify(old[k]) !== JSON.stringify(saved[k]); });
+      if (old && changed && from && from > (old.startDate || '0000-00-00')) {
+        // 前の内容は「変更の前の日」まで残し、新しい内容は変更の日から始めます
+        var oldEnd = old.endDate || '', prev = old; prev.endDate = addDay_(from, -1);
+        if (oldEnd && oldEnd < prev.endDate) prev.endDate = oldEnd;
+        saved.id = 'ext_' + Date.now(); saved.startDate = from; saved.endDate = (end && end >= from) ? end : '';
+        var i = list.findIndex(function (x) { return x === saved; }); list.splice(i, 0, prev);
+        // 変更の日以後の「この日だけ休み」は、新しい予定に引き継ぎます
+        var ex = db.externalServiceExceptions || {};
+        Object.keys(ex).forEach(function (k) { var p = k.split('|'); if (p[0] === String(rid) && p[1] === String(sid) && p[2] >= from) { ex[p[0] + '|' + saved.id + '|' + p[2]] = ex[k]; delete ex[k]; } });
+        msg = '保存しました。' + fmt_(prev.endDate) + ' までは前の内容のまま、' + fmt_(from) + ' から新しい内容になります。';
+      } else {
+        saved.startDate = start || ''; saved.endDate = end || '';
+      }
+      save();
+      alert(msg);
+      externalServiceResidentPage(rid);
+      return res;
+    };
+  }
+
+  if (typeof externalServiceResidentPage === 'function') {
+    var pageBefore = externalServiceResidentPage;
+    externalServiceResidentPage = function (rid) {
+      var res = pageBefore.apply(this, arguments);
+      try {
+        var r = R(rid), list = (r && r.externalServices) || [], today = (typeof todayISO === 'function') ? todayISO() : currentDate;
+        var items = Array.prototype.filter.call(document.querySelectorAll('#app .list'), function (el) { return /externalServiceForm/.test(el.innerHTML); });
+        items.forEach(function (el, i) {
+          var s = list[i]; if (!s) return;
+          var p = period_(s);
+          var over = s.endDate && s.endDate < today, future = s.startDate && s.startDate > today;
+          if (p || over || future) {
+            var sp = document.createElement('span'); sp.className = 'muted tiny';
+            sp.style.cssText = 'display:inline-block;margin-left:6px;' + (over ? 'color:#94a3b8' : future ? 'color:#1d4ed8' : '');
+            sp.textContent = (over ? '終了 ' : future ? 'これから ' : '') + (p || '');
+            var b = el.querySelector('b'); if (b) b.insertAdjacentElement('afterend', sp);
+            if (over) el.style.opacity = '.6';
+          }
+        });
+      } catch (e) { console.error(e); }
+      return res;
+    };
+  }
+})();
+</script>
+
   <script>
 // ===========================================================
 // 委員会・研修 ／ ヒヤリハット・事故 ／ 個別支援計画
@@ -5098,110 +5203,6 @@ loadFromGoogleAtStartup();
       home();
     });
   </script>
-<script>
-/* ===== 他施設利用：利用開始日・終了日と「この日から変える」 =====
-   ・予定ごとに「利用開始日」「利用終了日」を持ちます。その期間の外の日には出しません。
-   ・登録ずみの予定の曜日などを変えるときは「この変更を反映する日」を決めます。
-     その日より前は前の予定のまま残し、その日からは新しい予定にします（前の週の予定が変わらないように）。 */
-(function () {
-  if (typeof ghExternalOccurs_v42 === 'function') {
-    var occBefore = ghExternalOccurs_v42;
-    ghExternalOccurs_v42 = function (s, day) {
-      if (s && s.startDate && day < s.startDate) return false;
-      if (s && s.endDate && day > s.endDate) return false;
-      return occBefore.apply(this, arguments);
-    };
-  }
-  var GH_EXT_KEYS_ = ['type', 'name', 'weekdays', 'frequency', 'anchorDate', 'monthWeek', 'startTime', 'endTime', 'kinmuNurse'];
-  function addDay_(d, n) { var p = String(d).split('-').map(Number), x = new Date(p[0], p[1] - 1, p[2] + n); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
-  function fmt_(d) { return d ? String(d).replace(/-/g, '/') : ''; }
-  function period_(s) { return (s.startDate || s.endDate) ? '（' + (s.startDate ? fmt_(s.startDate) : '') + '〜' + (s.endDate ? fmt_(s.endDate) : '') + '）' : ''; }
-  window.ghExtPeriodText_ = period_;
-
-  if (typeof externalServiceForm === 'function') {
-    var formBefore = externalServiceForm;
-    externalServiceForm = function (rid, sid) {
-      var res = formBefore.apply(this, arguments);
-      try {
-        var r = R(rid), s = ((r && r.externalServices) || []).find(function (x) { return x.id === sid; }) || {};
-        var btn = Array.prototype.filter.call(document.querySelectorAll('#app button'), function (b) { return /saveExternalService/.test(b.getAttribute('onclick') || ''); })[0];
-        if (btn && !document.getElementById('ext_start_date')) {
-          var today = (typeof todayISO === 'function') ? todayISO() : currentDate;
-          var box = document.createElement('div');
-          box.innerHTML = '<div class="grid"><label>利用開始日<input type="date" id="ext_start_date" value="' + h(s.startDate || (sid ? '' : today)) + '"></label>'
-            + '<label>利用終了日（やめるとき）<input type="date" id="ext_end_date" value="' + h(s.endDate || '') + '"></label></div>'
-            + '<div class="muted tiny">利用開始日より前の日、利用終了日より後の日には、この予定は出ません。来週から始まる予定は、来週の日付を入れてください。' + (sid ? '利用開始日が空のときは「前から利用している」扱いです。' : '') + '</div>'
-            + (sid ? '<div class="notice" style="margin-top:8px"><label style="margin:0">この変更を反映する日</label><input type="date" id="ext_change_from" value="' + h(today) + '">'
-              + '<div class="muted tiny">曜日・時間・種類などを変えたとき、<b>この日より前の予定は前のまま残し</b>、この日から新しい内容にします。前の分もまとめて直したいときは、利用開始日（または空欄）と同じ日にしてください。</div></div>' : '');
-          btn.parentNode.insertBefore(box, btn);
-        }
-      } catch (e) { console.error(e); }
-      return res;
-    };
-  }
-
-  if (typeof saveExternalService === 'function') {
-    var saveBefore = saveExternalService;
-    saveExternalService = function (rid, sid) {
-      var r = R(rid); if (!r) return;
-      var g = function (id) { var el = document.getElementById(id); return el ? el.value : ''; };
-      var start = g('ext_start_date'), end = g('ext_end_date'), from = g('ext_change_from');
-      if (start && end && end < start) return alert('利用終了日が利用開始日より前になっています');
-      var old = sid ? JSON.parse(JSON.stringify((r.externalServices || []).find(function (x) { return x.id === sid; }) || null)) : null;
-      var countBefore = (r.externalServices || []).length;
-      var realAlert = window.alert; window.alert = function () {};
-      var res;
-      try { res = saveBefore.apply(this, arguments); } finally { window.alert = realAlert; }
-      var list = r.externalServices || [];
-      var saved = sid ? list.find(function (x) { return x.id === sid; }) : (list.length > countBefore ? list[list.length - 1] : null);
-      if (!saved) return res;   // 入力の不足などで保存されなかったとき（元の処理がお知らせ済み）
-      var msg = '他施設利用情報を保存しました';
-      var changed = old && GH_EXT_KEYS_.some(function (k) { return JSON.stringify(old[k]) !== JSON.stringify(saved[k]); });
-      if (old && changed && from && from > (old.startDate || '0000-00-00')) {
-        // 前の内容は「変更の前の日」まで残し、新しい内容は変更の日から始めます
-        var oldEnd = old.endDate || '', prev = old; prev.endDate = addDay_(from, -1);
-        if (oldEnd && oldEnd < prev.endDate) prev.endDate = oldEnd;
-        saved.id = 'ext_' + Date.now(); saved.startDate = from; saved.endDate = (end && end >= from) ? end : '';
-        var i = list.findIndex(function (x) { return x === saved; }); list.splice(i, 0, prev);
-        // 変更の日以後の「この日だけ休み」は、新しい予定に引き継ぎます
-        var ex = db.externalServiceExceptions || {};
-        Object.keys(ex).forEach(function (k) { var p = k.split('|'); if (p[0] === String(rid) && p[1] === String(sid) && p[2] >= from) { ex[p[0] + '|' + saved.id + '|' + p[2]] = ex[k]; delete ex[k]; } });
-        msg = '保存しました。' + fmt_(prev.endDate) + ' までは前の内容のまま、' + fmt_(from) + ' から新しい内容になります。';
-      } else {
-        saved.startDate = start || ''; saved.endDate = end || '';
-      }
-      save();
-      alert(msg);
-      externalServiceResidentPage(rid);
-      return res;
-    };
-  }
-
-  if (typeof externalServiceResidentPage === 'function') {
-    var pageBefore = externalServiceResidentPage;
-    externalServiceResidentPage = function (rid) {
-      var res = pageBefore.apply(this, arguments);
-      try {
-        var r = R(rid), list = (r && r.externalServices) || [], today = (typeof todayISO === 'function') ? todayISO() : currentDate;
-        var items = Array.prototype.filter.call(document.querySelectorAll('#app .list'), function (el) { return /externalServiceForm/.test(el.innerHTML); });
-        items.forEach(function (el, i) {
-          var s = list[i]; if (!s) return;
-          var p = period_(s);
-          var over = s.endDate && s.endDate < today, future = s.startDate && s.startDate > today;
-          if (p || over || future) {
-            var sp = document.createElement('span'); sp.className = 'muted tiny';
-            sp.style.cssText = 'display:inline-block;margin-left:6px;' + (over ? 'color:#94a3b8' : future ? 'color:#1d4ed8' : '');
-            sp.textContent = (over ? '終了 ' : future ? 'これから ' : '') + (p || '');
-            var b = el.querySelector('b'); if (b) b.insertAdjacentElement('afterend', sp);
-            if (over) el.style.opacity = '.6';
-          }
-        });
-      } catch (e) { console.error(e); }
-      return res;
-    };
-  }
-})();
-</script>
 <script>// ===== アカウント・事業所パスワード（新しく足した画面） =====
 function ghAccountPage(){
   var C=window.GHBoot&&window.GHBoot.Cloud, f=C?C.facilityInfo():{};
@@ -5232,6 +5233,303 @@ async function ghForgetDevice(){
   await GHBoot.Cloud.forgetThisDevice(); await GHBoot.logout();
 }
 async function ghLogout(){ if(!confirm('ログアウトしますか？'))return; await GHBoot.logout(); }
+
+// ===== 自動ログアウト：しばらく操作がないと、自動でログアウトします（管理者のシフト・給与を見られないように） =====
+// 時間は「設定」→「自動ログアウト」で決めます（事業所で1つ。管理者だけが変えられます）。何も決めていないときは15分です。
+var GH_AL_DEFAULT = 15;
+var GH_AL = { last: Date.now(), warned: false, bar: null };
+function ghAlMinutes() {
+  try { if (typeof db !== 'undefined' && db && db.autoLogoutMin != null && db.autoLogoutMin !== '') return Number(db.autoLogoutMin) || 0; } catch (e) {}
+  return GH_AL_DEFAULT;
+}
+function ghAlActive_() {
+  var b = document.getElementById('ghb');   // ログイン画面が出ているあいだは数えません
+  if (b && b.style.display !== 'none') return false;
+  return !!(window.GHBoot && window.GHBoot.logout) && typeof db !== 'undefined';
+}
+function ghAlTouch_() { GH_AL.last = Date.now(); if (GH_AL.warned) ghAlHide_(); }
+function ghAlHook_(w) {
+  try {
+    if (!w || w.__ghAlHooked) return; w.__ghAlHooked = true;
+    ['mousedown', 'mousemove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach(function (ev) { w.addEventListener(ev, ghAlTouch_, { capture: true, passive: true }); });
+  } catch (e) {}
+}
+function ghAlHookFrames_() { Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (f) { try { ghAlHook_(f.contentWindow); } catch (e) {} }); }
+function ghAlShow_(sec) {
+  if (!GH_AL.bar) {
+    var d = document.createElement('div'); d.id = 'ghAlBar';
+    d.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:99999;background:#7c2d12;color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 6px 20px #0004;font-size:15px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;max-width:92vw';
+    d.innerHTML = '<span id="ghAlTxt"></span><button type="button" style="margin:0;width:auto;padding:6px 14px;border-radius:8px;border:0;background:#fff;color:#7c2d12;font-weight:700">続けて使う</button>';
+    d.querySelector('button').onclick = function () { ghAlTouch_(); };
+    document.body.appendChild(d); GH_AL.bar = d;
+  }
+  GH_AL.bar.style.display = 'flex';
+  document.getElementById('ghAlTxt').textContent = 'しばらく操作がないため、あと ' + sec + ' 秒でログアウトします。';
+  GH_AL.warned = true;
+}
+function ghAlHide_() { GH_AL.warned = false; if (GH_AL.bar) GH_AL.bar.style.display = 'none'; }
+async function ghAlLogout_() {
+  if (GH_AL.out) return; GH_AL.out = true;
+  ghAlHide_();
+  await new Promise(function (r) { setTimeout(r, 1500); });   // 書きかけの保存（1.2秒後に送ります）が終わるのを待ちます
+  try { sessionStorage.setItem('ghAutoLogout', '1'); } catch (e) {}
+  try { await window.GHBoot.logout(); } catch (e) { location.reload(); }
+  GH_AL.out = false; GH_AL.last = Date.now();
+}
+setInterval(function () {
+  ghAlHookFrames_();
+  var min = ghAlMinutes();
+  if (!min || !ghAlActive_()) { ghAlHide_(); GH_AL.last = Date.now(); return; }
+  var left = Math.round((GH_AL.last + min * 60000 - Date.now()) / 1000);
+  if (left <= 0) return ghAlLogout_();
+  if (left <= 60) ghAlShow_(left); else if (GH_AL.warned) ghAlHide_();
+}, 1000);
+ghAlHook_(window);
+/** 設定の画面 */
+function ghAutoLogoutPage() {
+  var cur = ghAlMinutes(), admin = (typeof ghIsAdmin === 'function') ? ghIsAdmin() : true;
+  var opts = [[0, 'しない'], [5, '5分'], [10, '10分'], [15, '15分'], [20, '20分'], [30, '30分'], [60, '60分']];
+  if (!opts.some(function (o) { return o[0] === cur; })) opts.push([cur, cur + '分']);
+  app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>自動ログアウト</h2>'
+    + '<div class="notice">パソコンやスマホをしばらく触らないと、自動でログアウトします。管理者がログインしたまま席を離れても、シフト・給与などをほかの人に見られないようにするためです。<br>ログアウトの1分前に画面の下に知らせが出ます。「続けて使う」を押すか、画面を触ると、そのまま使えます。</div>'
+    + '<label>ログアウトまでの時間（操作がないとき）</label>'
+    + '<select id="ghAlSel"' + (admin ? '' : ' disabled') + '>' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
+    + (admin ? '<button class="primary" onclick="ghAutoLogoutSave()">保存</button>' : '<div class="muted">変えられるのは管理者だけです。</div>')
+    + '<div id="ghAlMsg" class="muted"></div>'
+    + '<div class="muted" style="margin-top:8px">事業所のすべての端末（パソコン・スマホ）に同じ時間が使われます。ログアウトしたあとは、ログインIDとパスワードでもう一度ログインします。</div></div>');
+}
+function ghAutoLogoutSave() {
+  var v = Number(document.getElementById('ghAlSel').value) || 0;
+  db.autoLogoutMin = v; if (typeof save === 'function') save();
+  ghAlTouch_();
+  document.getElementById('ghAlMsg').textContent = v ? ('保存しました。操作がないまま ' + v + ' 分たつと、自動でログアウトします。') : '保存しました。自動ではログアウトしません。';
+}
+
+// ===== AI連携（事業所ごとに自分のAPIキーを登録して使います） =====
+// ・APIキーは記録と同じく事業所パスワードで暗号化してクラウドに置きます（db.aiConfig）。登録・変更は管理者だけ。
+// ・AIに送るのは、その事業所の端末で開いた、その日のその方の分だけ。名前は「Aさん」などに置きかえて送ります。
+// ・「AI連携」でつながることを確かめるまでは、AIの機能の画面には入れません（ghAiGate）。
+// ・いつ・だれが・どの機能で送ったか（中身は残しません）を db.aiLog に残します。
+var GH_AI_MODELS = [['claude-haiku-5-5', '速い・安い（ふだんはこちら）'], ['claude-sonnet-5-5', 'ていねい（少し高い）']];
+function ghAiConf() { try { return (typeof db !== 'undefined' && db && db.aiConfig) || {}; } catch (e) { return {}; } }
+function ghAiReady() { var c = ghAiConf(); return !!(c.key && c.verifiedAt); }
+function ghAiIsAdmin_() { return (typeof ghIsAdmin === 'function') ? ghIsAdmin() : true; }
+
+/** AIの機能に入る前の関所：つながっていなければ、設定の案内の画面を出して止めます */
+function ghAiGate(go) {
+  if (ghAiReady()) { go(); return true; }
+  app('<div class="card"><h2>🤖 AIの機能</h2>'
+    + '<div class="warn"><b>AI連携の設定がまだのため、AIの機能は使えません。</b></div>'
+    + '<div class="notice">管理者が「設定」→「AI連携」でAPIキーを登録し、「つないで確かめる」で成功すると使えるようになります。</div>'
+    + (ghAiIsAdmin_() ? '<button class="primary" onclick="ghAiSettingsPage()">AI連携を設定する</button>' : '<div class="muted">設定できるのは管理者だけです。管理者に頼んでください。</div>')
+    + '<button onclick="home()">← トップへ戻る</button></div>');
+  return false;
+}
+
+/** 設定の画面 */
+function ghAiSettingsPage() {
+  var c = ghAiConf(), admin = ghAiIsAdmin_(), ready = ghAiReady();
+  var masked = c.key ? (String(c.key).slice(0, 10) + '…' + String(c.key).slice(-4)) : '';
+  var log = (db.aiLog || []).slice(0, 30).map(function (x) {
+    return '<tr><td>' + h(String(x.at || '').replace('T', ' ').slice(0, 16)) + '</td><td>' + h(x.who || '') + '</td><td>' + h(x.what || '') + '</td><td>' + h(x.chars || '') + '</td><td>' + (x.ok ? '○' : '×') + '</td></tr>';
+  }).join('');
+  app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>🤖 AI連携</h2>'
+    + (ready ? '<div class="ok"><b>つながっています。</b>（' + h(String(c.verifiedAt).slice(0, 10)) + ' に確認・' + h(c.by || '') + '）<br>使うAI：' + h(ghAiModelName_(c.model)) + '　キー：' + h(masked) + '</div>'
+      : '<div class="warn"><b>まだつながっていません。</b>APIキーを登録して「つないで確かめる」が成功するまで、AIの機能は使えません。</div>')
+    + '<div class="notice">AIは、日報の文章づくりなどの<b>下書き</b>を手伝います。できた文は必ず職員が読んで確かめてから使います。</div>'
+    + '<details open style="margin:10px 0"><summary><b>💴 料金について（アプリとは別にかかります）</b></summary><div class="warn" style="margin-top:6px">'
+    + '・AIの利用料は、このアプリの料金には<b>含まれていません</b>。AIの会社（Anthropic）に、事業所から<b>別に</b>支払います。<br>'
+    + '・料金は使った分だけかかります（「AIで日報の文にする」を押すたびに、送った文字の量に応じてかかります）。今の単価は Anthropic の料金のページで確かめてください。<br>'
+    + '・先にクレジット（前払いの残高）を買っておき、使った分がそこから引かれる形です。残高がなくなると、AIの機能は止まります（記録はふつうに使えます）。<br>'
+    + '・使いすぎを防ぐため、Anthropic の管理画面で<b>月の上限額</b>を必ず決めておいてください。'
+    + '</div></details>'
+    + '<details style="margin:10px 0"><summary><b>🔗 連携のしかた（はじめての方へ）</b></summary><ol style="margin:6px 0 0;line-height:1.8">'
+    + '<li>パソコンで Anthropic の管理画面（console.anthropic.com）を開き、事業所のメールアドレスでアカウントを作ります。</li>'
+    + '<li>「Billing（支払い）」で支払い方法を登録し、クレジットを買います（はじめは少額で足ります）。</li>'
+    + '<li>「Limits（上限）」で、月に使ってよい上限額を決めます。</li>'
+    + '<li>「API Keys」で「Create Key」を押し、名前（例：こもれび統合版）を付けてキーを作ります。表示された <b>sk-ant-</b> で始まる文字をコピーします（このときしか表示されません）。</li>'
+    + '<li>この画面の「APIキー」に貼り付け、使うAIを選んで「つないで確かめる」を押します。「つながっています」と出たら完了です。</li>'
+    + '</ol></details>'
+    + '<details style="margin:10px 0"><summary><b>🔒 データの守り方</b></summary><div class="notice" style="margin-top:6px">'
+    + '・APIキーは事業所パスワードで暗号化して保存し、ほかの事業所や販売元からは見えません。<br>'
+    + '・AIに送るのは、その日のその方の記録だけです。利用者さんの名前は「Aさん」などに置きかえて送ります。<br>'
+    + '・キーが漏れたら、Anthropic の管理画面でそのキーを止めて作り直し、ここで入れ直してください。キーで見られるのはAIの利用だけで、記録は見られません。'
+    + '</div></details>'
+    + (admin
+      ? '<label>APIキー' + (c.key ? '（入れ直すときだけ入力）' : '') + '</label><input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-…">'
+        + '<label>使うAI</label><select id="aiModel">' + GH_AI_MODELS.map(function (m) { return '<option value="' + m[0] + '"' + ((c.model || GH_AI_MODELS[0][0]) === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select>'
+        + '<div class="toolbar"><button class="primary" onclick="ghAiConnect()">つないで確かめる</button>' + (c.key ? '<button class="red" onclick="ghAiRemove()">AI連携をやめる（キーを消す）</button>' : '') + '</div>'
+        + '<div id="aiMsg" class="muted"></div>'
+      : '<div class="muted">APIキーの登録・変更は管理者だけができます。</div>')
+    + '<h3 style="margin-top:16px">AIに送った記録（直近30件・中身は残していません）</h3>'
+    + (log ? '<div style="overflow-x:auto"><table><tr><th>日時</th><th>だれが</th><th>機能</th><th>文字数</th><th>結果</th></tr>' + log + '</table></div>' : '<div class="muted">まだありません。</div>')
+    + '</div>');
+}
+function ghAiModelName_(m) { var x = GH_AI_MODELS.filter(function (a) { return a[0] === m; })[0]; return x ? x[1] : (m || GH_AI_MODELS[0][1]); }
+function ghAiWho_() { try { return (window.GHBoot && GHBoot.Cloud && GHBoot.Cloud.userEmail && GHBoot.Cloud.userEmail()) || ''; } catch (e) { return ''; } }
+async function ghAiConnect() {
+  var msg = document.getElementById('aiMsg'), c = ghAiConf();
+  var key = String(document.getElementById('aiKey').value || '').trim() || c.key || '';
+  var model = document.getElementById('aiModel').value;
+  if (!key) { msg.textContent = 'APIキーを入れてください。'; return; }
+  if (!/^sk-ant-/.test(key)) { msg.textContent = 'Anthropic のAPIキー（sk-ant- で始まるもの）を入れてください。'; return; }
+  msg.textContent = 'つないで確かめています…';
+  try {
+    var t = await ghAiCall_({ key: key, model: model }, 'あなたは接続確認の相手です。', '「OK」とだけ返してください。', 20);
+    db.aiConfig = { provider: 'anthropic', key: key, model: model, verifiedAt: new Date().toISOString(), by: ghAiWho_() };
+    ghAiLog_('接続の確認', 10, true);
+    if (typeof save === 'function') save();
+    ghAiSettingsPage();
+    var m2 = document.getElementById('aiMsg'); if (m2) m2.textContent = 'つながりました（返事：' + String(t).slice(0, 20) + '）。AIの機能が使えるようになりました。';
+  } catch (e) {
+    msg.textContent = 'つながりませんでした：' + (e.message || e);
+  }
+}
+function ghAiRemove() {
+  if (!confirm('AI連携をやめて、登録したAPIキーを消しますか？\nAIの機能は使えなくなります（記録は消えません）。')) return;
+  delete db.aiConfig; if (typeof save === 'function') save(); ghAiSettingsPage();
+}
+function ghAiLog_(what, chars, ok) {
+  db.aiLog = [{ at: new Date().toISOString(), who: ghAiWho_(), what: what, chars: chars, ok: !!ok }].concat(db.aiLog || []).slice(0, 200);
+}
+
+/** Anthropic の API を呼びます（パソコン版・スマホ版とも、この端末から直接） */
+async function ghAiCall_(conf, system, user, maxTokens) {
+  var res;
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': conf.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: conf.model || GH_AI_MODELS[0][0], max_tokens: maxTokens || 1000, system: system, messages: [{ role: 'user', content: user }] })
+    });
+  } catch (e) { throw new Error('インターネットにつながっていないか、AIの会社に届きませんでした'); }
+  var j = null; try { j = await res.json(); } catch (e) {}
+  if (!res.ok) {
+    var m = (j && j.error && j.error.message) || ('エラー ' + res.status);
+    if (res.status === 401) m = 'APIキーが正しくありません（' + m + '）';
+    else if (res.status === 429) m = '使いすぎの制限か、上限額に届いています（' + m + '）';
+    else if (res.status === 404) m = '選んだAIが使えません（' + m + '）';
+    throw new Error(m);
+  }
+  return ((j && j.content) || []).map(function (b) { return b.text || ''; }).join('').trim();
+}
+
+/** 名前を「Aさん」「Bさん」…に置きかえます（本人はAさん。ほかの利用者さんも置きかえます） */
+function ghAiMasker_(rid) {
+  var list = [], map = [], abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  var rs = (typeof activeResidents === 'function' ? activeResidents() : (db.residents || [])).slice();
+  rs.sort(function (a, b) { return a.id === rid ? -1 : b.id === rid ? 1 : 0; });
+  rs.forEach(function (r, i) {
+    var tag = abc[i % 26] + 'さん', full = String(r.name || '').replace(/[\s　]*様$/, '').trim();
+    var names = [full, full.replace(/[\s　]/g, '')];
+    var sur = full.split(/[\s　]/)[0]; if (sur && sur.length >= 2 && sur !== full) names.push(sur);
+    names.filter(Boolean).sort(function (a, b) { return b.length - a.length; }).forEach(function (n) { list.push([n, tag]); });
+    map.push([tag, full]);
+  });
+  return {
+    mask: function (s) { s = String(s || ''); list.forEach(function (p) { s = s.split(p[0] + '様').join(p[1]).split(p[0] + 'さん').join(p[1]).split(p[0]).join(p[1]); }); return s; },
+    unmask: function (s) { s = String(s || ''); map.forEach(function (p) { s = s.split(p[0]).join(p[1] + '様'); }); return s; }
+  };
+}
+
+/* ---------- 機能1：日報の文章づくり（記録の画面の「日中」「夜間」） ---------- */
+var GH_AI_REPORT_SYSTEM = [
+  'あなたは障害福祉サービス（共同生活援助・グループホーム）の日報の文章を整える係です。',
+  '職員のメモと、その日のチェック項目をもとに、日報の「日中の様子」「夜間の様子」の文を作ります。',
+  '決まり：',
+  '・監査で読まれても問題のない、事実だけの落ち着いた文にする。推測や大げさな言い方、診断のような言い方はしない。',
+  '・利用者さんの動きは「〜される」「〜された」「〜と話されていた」の敬語で書く。',
+  '・メモにないことは足さない。メモにある出来事・言葉・時刻はすべて残す。',
+  '・1文は短く、文の終わりは「。」。日中は2〜4文程度。',
+  '・夜間のメモが空なら「特変なし。」とだけ書く。',
+  '・名前は「Aさん」などのまま使う（本人のことは主語を省いてよい）。',
+  '・見本：「日中は作業所へ通所される。帰宅後は居室にてパソコンで動画を視聴して過ごされる。」',
+  '答えは次のJSONだけを返す：{"day":"日中の文","night":"夜間の文"}'
+].join('\n');
+function ghAiReportStart(rid) {
+  ghAiGate(function () { ghAiReportRun_(rid); });
+}
+async function ghAiReportRun_(rid) {
+  var r = R(rid), rec = (db.records || {})[recordKey(rid, currentDate)] || {};
+  var dayNow = (document.getElementById('rec_day') || {}).value, nightNow = (document.getElementById('rec_night') || {}).value;
+  if (dayNow == null) dayNow = rec.day || ''; if (nightNow == null) nightNow = rec.night || '';
+  if (!String(dayNow).trim() && !String(nightNow).trim()) { alert('「日中」か「夜間」に、メモ（単語だけでもかまいません）を入れてから押してください。'); return; }
+  var mk = ghAiMasker_(rid), items = [];
+  try { recordItemsFor(rid).forEach(function (it) { var st = (rec.items || {})[it] || defStatus(it); if (st) items.push(itemLabel(it) + '：' + st); }); } catch (e) {}
+  var user = '日付：' + currentDate + '\n本人：Aさん\n'
+    + 'チェック項目：' + (items.join('、') || 'なし') + '\n'
+    + (rec.temp ? '体温：' + rec.temp + '℃\n' : '')
+    + '日中のメモ：' + mk.mask(dayNow || '（なし）') + '\n'
+    + '夜間のメモ：' + mk.mask(nightNow || '（なし）') + '\n';
+  ghAiBusy_(true);
+  var out = null;
+  try {
+    var txt = await ghAiCall_(ghAiConf(), GH_AI_REPORT_SYSTEM, user, 800);
+    var m = txt.match(/\{[\s\S]*\}/); out = JSON.parse(m ? m[0] : txt);
+    ghAiLog_('日報の文章づくり', user.length, true);
+  } catch (e) {
+    ghAiLog_('日報の文章づくり', user.length, false);
+    ghAiBusy_(false); if (typeof save === 'function') save();
+    alert('AIで文を作れませんでした：' + (e.message || e)); return;
+  }
+  ghAiBusy_(false); if (typeof save === 'function') save();
+  var day = mk.unmask(out.day || ''), night = mk.unmask(out.night || '') || '特変なし。';
+  ghAiPreview_(r.name, dayNow, nightNow, day, night, function (day, night) {
+    var d = document.getElementById('rec_day'), n = document.getElementById('rec_night');
+    if (d && n) { d.value = day; n.value = night; saveRecordText(rid); }
+    else { var x = ensureRecord(rid); x.day = day; x.night = night; autoUpdateReports(rid); }
+  });
+}
+function ghAiBusy_(on) {
+  var el = document.getElementById('ghAiBusy');
+  if (!on) { if (el) el.remove(); return; }
+  if (el) return;
+  el = document.createElement('div'); el.id = 'ghAiBusy';
+  el.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:9999;display:flex;align-items:center;justify-content:center';
+  el.innerHTML = '<div style="background:#fff;padding:20px 26px;border-radius:14px;font-size:16px">🤖 AIが文を作っています…</div>';
+  document.body.appendChild(el);
+}
+function ghAiPreview_(name, dayOld, nightOld, day, night, onOk) {
+  var el = document.createElement('div'); el.id = 'ghAiPrev';
+  el.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px';
+  el.innerHTML = '<div style="background:#fff;border-radius:14px;padding:18px;max-width:640px;width:100%;max-height:90vh;overflow:auto">'
+    + '<h3 style="margin-top:0">🤖 AIの下書き（' + h(name) + '）</h3>'
+    + '<div class="notice">内容が合っているか読んでから使ってください。直したいところは、使ったあと記録の欄で直せます。</div>'
+    + '<label>日中</label><textarea id="aiPvDay" style="min-height:90px">' + h(day) + '</textarea><div class="muted tiny">元のメモ：' + h(dayOld || '（なし）') + '</div>'
+    + '<label>夜間</label><textarea id="aiPvNight" style="min-height:60px">' + h(night) + '</textarea><div class="muted tiny">元のメモ：' + h(nightOld || '（なし）') + '</div>'
+    + '<div class="toolbar"><button class="primary" id="aiPvOk">この文にする</button><button id="aiPvNo">やめる（元のまま）</button></div></div>';
+  document.body.appendChild(el);
+  document.getElementById('aiPvNo').onclick = function () { el.remove(); };
+  document.getElementById('aiPvOk').onclick = function () {
+    var d2 = document.getElementById('aiPvDay').value, n2 = document.getElementById('aiPvNight').value;
+    el.remove(); onOk(d2, n2);
+  };
+}
+// 記録の画面に「AIで日報の文にする」ボタンを足します
+(function () {
+  if (typeof recordPage !== 'function') return;
+  var before = recordPage;
+  recordPage = function (rid) {
+    var r = before.apply(this, arguments);
+    try {
+      var d = document.getElementById('rec_memo');
+      if (d && !document.getElementById('ghAiRepBtn')) {
+        var b = document.createElement('button'); b.id = 'ghAiRepBtn'; b.type = 'button';
+        b.textContent = '🤖 AIで日報の文にする（日中・夜間）'; b.style.marginTop = '8px';
+        b.onclick = function () { ghAiReportStart(rid); };
+        d.insertAdjacentElement('afterend', b);
+        var s = document.createElement('div'); s.id = 'ghAiRepNote'; s.className = 'muted tiny'; s.style.cssText = 'margin-top:4px;line-height:1.7';
+        s.innerHTML = (ghAiReady() ? '' : '<b style="color:#b45309">AI連携の設定がまだのため使えません（管理者が「設定」→「AI連携」で設定します）</b><br>')
+          + '<b>⚠ AIを使うときの注意</b><br>'
+          + '・AIの文は<b>下書き</b>です。事実と違うことが書かれることがあるので、必ず読んで確かめてから「この文にする」を押してください。<br>'
+          + '・メモに、住所・電話番号・病名・受給者証番号など、日報にいらない個人の情報は書かないでください（名前は自動で置きかえて送ります）。<br>'
+          + '・押すたびに、AIの利用料（アプリとは<b>別料金</b>）がかかります。同じ日に何度も押さないようにしてください。';
+        b.insertAdjacentElement('afterend', s);
+      }
+    } catch (e) {}
+    return r;
+  };
+})();
 
 // ===== 前のアプリ（GHAI・GH OFFICE・シフト管理）から、データを丸ごと移す（管理者） =====
 // 販売元が用意した「移行データ（.json）」を選ぶと、記録・事務・シフト・食事提供予定・顔写真を、この事業所に入れます。
@@ -9606,301 +9904,248 @@ async function ghMealSettingsSave() {
   document.head.appendChild(s);
 })();
 
-// ===== 自動ログアウト：しばらく操作がないと、自動でログアウトします（管理者のシフト・給与を見られないように） =====
-// 時間は「設定」→「自動ログアウト」で決めます（事業所で1つ。管理者だけが変えられます）。何も決めていないときは15分です。
-var GH_AL_DEFAULT = 15;
-var GH_AL = { last: Date.now(), warned: false, bar: null };
-function ghAlMinutes() {
-  try { if (typeof db !== 'undefined' && db && db.autoLogoutMin != null && db.autoLogoutMin !== '') return Number(db.autoLogoutMin) || 0; } catch (e) {}
-  return GH_AL_DEFAULT;
+/* ===== 手順の画面の「備品管理」：各居室の備品チェック =====
+   ・早番・日勤・遅番の横に「備品管理」のボタンを出し、押すと備品チェックだけを出します
+   ・部屋ごとに、品目の残りの数を書きます。1週間（月〜日）で1回ぶんです
+   ・1個より少なくなった品目には △ が付き、「買う物」とトップページに出ます。買う前に利用者へ告知したことも残します
+   ・品目は部屋ごとに足したり消したりできます。部屋も足したり消したりできます
+   ・部屋は、登録してある建物と利用者の部屋番号から自動で並びます（事業所ごとの部屋はここに書きません）
+     建物の名前に Ⅰ・Ⅱ などが入っているときは「Ⅱ101」のように付けます
+   ・本番GHAI（追加機能）にも同じ画面があります（appsscript-patches/stock-check-ghai.js）
+   保存先：db.stockRooms（部屋と品目。直した部屋だけ）／ db.stockChecks（キーは「週の月曜日_部屋」、中身は 品目→残りの数） */
+if (typeof DB_MAP_KEYS !== 'undefined') ['stockRooms', 'stockChecks'].forEach(function (k) { if (DB_MAP_KEYS.indexOf(k) < 0) DB_MAP_KEYS.push(k); });   // 部屋ごとに1件ずつ保存します
+var GHST_ITEMS = [['tp', 'トイレットペーパー'], ['tcl', 'トイレ用洗剤'], ['tsh', 'トイレシート'], ['tws', 'トイレ掃除シート'], ['deo', '消臭剤、芳香剤'], ['bath', '風呂洗剤'], ['dish', '食器洗剤'],
+  ['spg', '食器用スポンジ'], ['net', '流しのネット'], ['kp', 'キッチンペーパー、ふきん'], ['tis', 'ティッシュ'], ['flr', 'フローリングシート'], ['vin', 'ビニール袋'], ['gom', 'ゴミ袋']];
+var GHST_BUG = ['bug', '害虫用グッズ'];
+/** 建物の並び（最後は「その他」） */
+function ghstGroups_() { return ghBuildings().map(function (b) { return String(b.name || ''); }).filter(Boolean).concat(['その他']); }
+function ghstClean_(t) { return String(t || '').replace(/['"\\<>&]/g, '').trim(); }
+/** 登録してある利用者の部屋から作る一覧。[部屋の名前, 建物の名前] */
+function ghstAuto_() {
+  var out = [], used = {}, ord = ghstGroups_();
+  (db.residents || []).forEach(function (r) {
+    if (!r || r.deleted) return;
+    var b = r.buildingId ? ghBuilding(r.buildingId) : null, bn = b && !b.deleted ? String(b.name || '') : '';
+    var room = ghstClean_(r.room || ((String(r.place || '').match(/(\d+)\s*(?:号室)?\s*$/) || [])[1])).replace(/号室$/, ''); if (!room) return;
+    var rn = (bn.match(/[\u2160-\u2169]/) || [''])[0], name = room.indexOf(rn) === 0 ? room : rn + room, g = bn || 'その他';
+    if (used[name] !== undefined && used[name] !== g) name = ghstClean_(g + ' ' + room);   // 別の建物に同じ部屋番号があるとき
+    if (used[name] !== undefined) return;
+    used[name] = g; out.push([name, g]);
+  });
+  return out.sort(function (x, y) { return ord.indexOf(x[1]) - ord.indexOf(y[1]) || (x[0] < y[0] ? -1 : 1); });
 }
-function ghAlActive_() {
-  var b = document.getElementById('ghb');   // ログイン画面が出ているあいだは数えません
-  if (b && b.style.display !== 'none') return false;
-  return !!(window.GHBoot && window.GHBoot.logout) && typeof db !== 'undefined';
+var GHST_LOW = 1;   // 残りがこの数より少なくなったら △
+var GHST_ = { room: '', edit: false, rooms: false, tab: false };   // tab：「備品管理」を開いているか
+
+function ghstWeek_(day) {   // その週の月曜日
+  var d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+  return d.toISOString().slice(0, 10);
 }
-function ghAlTouch_() { GH_AL.last = Date.now(); if (GH_AL.warned) ghAlHide_(); }
-function ghAlHook_(w) {
-  try {
-    if (!w || w.__ghAlHooked) return; w.__ghAlHooked = true;
-    ['mousedown', 'mousemove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach(function (ev) { w.addEventListener(ev, ghAlTouch_, { capture: true, passive: true }); });
-  } catch (e) {}
+function ghstMd_(day, add) { var d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + (add || 0)); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate(); }
+function ghstDefault_(d) {
+  return { id: d[0], name: d[0], group: d[1], note: d[2] || '', items: GHST_ITEMS.map(function (x) { return { id: x[0], name: x[1] }; }) };
 }
-function ghAlHookFrames_() { Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (f) { try { ghAlHook_(f.contentWindow); } catch (e) {} }); }
-function ghAlShow_(sec) {
-  if (!GH_AL.bar) {
-    var d = document.createElement('div'); d.id = 'ghAlBar';
-    d.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:99999;background:#7c2d12;color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 6px 20px #0004;font-size:15px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;max-width:92vw';
-    d.innerHTML = '<span id="ghAlTxt"></span><button type="button" style="margin:0;width:auto;padding:6px 14px;border-radius:8px;border:0;background:#fff;color:#7c2d12;font-weight:700">続けて使う</button>';
-    d.querySelector('button').onclick = function () { ghAlTouch_(); };
-    document.body.appendChild(d); GH_AL.bar = d;
+/** 部屋の一覧（もとからある部屋に、直した内容と足した部屋を重ねます） */
+function ghstRooms_() {
+  var saved = db.stockRooms || {}, out = [], known = {};
+  ghstAuto_().forEach(function (d) { known[d[0]] = 1; var s = saved[d[0]]; if (s && s.deleted) return; out.push(s ? Object.assign({}, s, { group: d[1] }) : ghstDefault_(d)); });
+  Object.keys(saved).sort().forEach(function (id) { if (!known[id] && !saved[id].deleted) out.push(saved[id]); });
+  return out.sort(function (a, b) { return ghstGi_(a) - ghstGi_(b); });
+}
+function ghstGi_(r) { var g = ghstGroups_(), i = g.indexOf(r.group); return i < 0 ? g.length - 1 : i; }
+function ghstRoom_(id) { return ghstRooms_().filter(function (r) { return r.id === id; })[0] || null; }
+function ghstSaveRoom_(r) { db.stockRooms = db.stockRooms || {}; db.stockRooms[r.id] = JSON.parse(JSON.stringify(r)); save(); }
+function ghstKey_(rid) { return ghstWeek_(currentDate) + '_' + rid; }
+function ghstBox_(rid) { return (db.stockChecks || {})[ghstKey_(rid)] || {}; }
+function ghstLeft_(r) { var b = ghstBox_(r.id); return r.items.filter(function (it) { return b[it.id] === undefined; }).length; }
+/** その週までで、いちばん新しい残りの数。{ n, key（どの週の記録か）, told } */
+function ghstLast_(rid, k, day, before) {
+  var wk = ghstWeek_(day), all = db.stockChecks || {}, best = '';
+  Object.keys(all).forEach(function (key) {
+    if (key.slice(11) !== rid || all[key][k] === undefined) return;
+    var w = key.slice(0, 10); if ((before ? w < wk : w <= wk) && key > best) best = key;
+  });
+  return best ? { n: Number(all[best][k]), key: best, told: all[best][k + '_told'] || '' } : null;
+}
+function ghstLow_(day) {   // 少なくなっている物
+  var out = [];
+  ghstRooms_().forEach(function (r) { r.items.forEach(function (it) { var l = ghstLast_(r.id, it.id, day); if (l && l.n < GHST_LOW) out.push({ r: r, it: it, n: l.n, key: l.key, told: l.told }); }); });
+  return out;
+}
+
+function ghstOpen(i) { var r = ghstRooms_()[i]; if (!r) return; GHST_.room = GHST_.room === r.id ? '' : r.id; GHST_.edit = false; ghstDraw(); }
+function ghstSet_(k, n) {
+  var rid = GHST_.room, v = n === '' ? undefined : n, was = ghstLast_(rid, k, currentDate);
+  db.stockChecks = db.stockChecks || {};
+  var box = Object.assign({}, ghstBox_(rid));
+  if (v === undefined) { delete box[k]; delete box[k + '_told']; }
+  else { box[k] = v; if (v < GHST_LOW) { if (was && was.n < GHST_LOW && was.told) box[k + '_told'] = was.told; } else delete box[k + '_told']; }   // 足りたら、告知の印も消します
+  if (Object.keys(box).length) db.stockChecks[ghstKey_(rid)] = box; else delete db.stockChecks[ghstKey_(rid)];
+  save(); ghstRefresh_(k);
+}
+function ghstInput(k, el) {
+  var t = String(el.value || '').trim().replace(/[０-９．]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); });
+  if (t !== '' && !/^\d+(\.\d+)?$/.test(t)) { alert('残りの数を、数字で入れてください（例：2、0.5）。'); var b = ghstBox_(GHST_.room)[k]; el.value = b === undefined ? '' : b; return; }
+  ghstSet_(k, t === '' ? '' : Number(t)); el.value = t === '' ? '' : Number(t);
+}
+function ghstStep(k, d) {
+  var b = ghstBox_(GHST_.room)[k], l = ghstLast_(GHST_.room, k, currentDate, true), base = b !== undefined ? b : (l ? l.n : 0), n = Math.max(0, Math.round((base + d) * 100) / 100);
+  ghstSet_(k, n); var el = document.getElementById('ghst_n_' + k); if (el) el.value = n;
+}
+/** まだ書いていない品目を、前回と同じ数にします。 */
+function ghstSame() {
+  var r = ghstRoom_(GHST_.room); if (!r) return;
+  r.items.forEach(function (it) { if (ghstBox_(r.id)[it.id] === undefined) { var l = ghstLast_(r.id, it.id, currentDate, true); if (l) ghstSet_(it.id, l.n); } });
+  ghstDraw();
+}
+function ghstTold(key, k) {
+  var box = Object.assign({}, (db.stockChecks || {})[key]);
+  if (box[k + '_told']) delete box[k + '_told']; else box[k + '_told'] = todayISO();
+  db.stockChecks[key] = box; save(); ghstDraw();
+}
+/** 数を書いたとき、書いている欄はそのままで、まわりの表示だけ直します。 */
+function ghstRefresh_(k) {
+  var m = document.getElementById('ghst_k_' + k), v = ghstBox_(GHST_.room)[k];
+  if (m) m.textContent = v !== undefined && v < GHST_LOW ? '△' : '';
+  ghstRooms_().forEach(function (r, i) { var c = document.getElementById('ghst_c_' + i); if (c) { c.innerHTML = ghstChipIn_(r); c.classList.toggle('ok', !!r.items.length && !ghstLeft_(r)); } });
+  var cnt = document.querySelector('#ghstBox .gh-cnt'); if (cnt) cnt.textContent = ghstCnt_();
+  clearTimeout(GHST_.t); GHST_.t = setTimeout(function () { var b = document.getElementById('ghstBuy'); if (b) b.innerHTML = ghstBuyHtml_(); }, 250);
+}
+function ghstChipIn_(r) { var left = ghstLeft_(r), all = r.items.length && !left; return (all ? '✓ ' : '') + h(r.name) + '<small>' + (all ? '済' : 'あと' + left) + '</small>'; }
+function ghstCnt_() { var rs = ghstRooms_(); return rs.filter(function (r) { return r.items.length && !ghstLeft_(r); }).length + '／' + rs.length + '部屋 済'; }
+function ghstBuyHtml_() {
+  var buy = ghstLow_(currentDate); if (!buy.length) return '';
+  return '<div class="ghst-buy"><h4>買う物（' + buy.length + '件）</h4><div class="muted">必ず、買う前に利用者に告知してください。</div>' + buy.map(function (x) {
+    return '<div class="ghst-row"><span><b>' + h(x.r.name) + '</b>　' + h(x.it.name) + '　△ 残り' + x.n + '</span><div><button type="button" class="ghst-told' + (x.told ? ' on' : '') + '" aria-pressed="' + !!x.told + '" onclick="ghstTold(\'' + h(x.key) + '\',\'' + x.it.id + '\')">' + (x.told ? '✓ 告知した ' + ghstMd_(x.told) : '告知した') + '</button></div></div>';
+  }).join('') + '</div>';
+}
+function ghstEdit() { GHST_.edit = !GHST_.edit; ghstDraw(); }
+function ghstRoomsEdit() { GHST_.rooms = !GHST_.rooms; ghstDraw(); }
+function ghstAddItem(preset) {
+  var r = ghstRoom_(GHST_.room), el = document.getElementById('ghst_new'); if (!r) return;
+  var p = preset ? GHST_ITEMS.concat([GHST_BUG]).filter(function (x) { return x[0] === preset; })[0] : null, name = p ? p[1] : String((el && el.value) || '').trim();
+  if (!name) { alert('品目の名前を入れてください。'); return; }
+  if (r.items.some(function (x) { return x.name === name; })) { alert('「' + name + '」は、もう入っています。'); return; }
+  r = JSON.parse(JSON.stringify(r)); r.items.push({ id: p ? p[0] : 's' + Date.now().toString(36), name: name });
+  ghstSaveRoom_(r); ghstDraw();
+}
+function ghstDelItem(k) {
+  var r = ghstRoom_(GHST_.room); if (!r) return;
+  var it = r.items.filter(function (x) { return x.id === k; })[0]; if (!it) return;
+  if (!confirm(r.name + ' の「' + it.name + '」を消しますか？\nほかの部屋の品目は変わりません。')) return;
+  r = JSON.parse(JSON.stringify(r)); r.items = r.items.filter(function (x) { return x.id !== k; });
+  ghstSaveRoom_(r); ghstDraw();
+}
+function ghstAddRoom() {
+  var name = ghstClean_((document.getElementById('ghst_rname') || {}).value), group = (document.getElementById('ghst_rgroup') || {}).value || 'その他';
+  if (!name) { alert('部屋の名前を入れてください。'); return; }
+  if (ghstRooms_().some(function (r) { return r.name === name; })) { alert('「' + name + '」は、もうあります。'); return; }
+  var old = (db.stockRooms || {})[name], def = ghstAuto_().filter(function (d) { return d[0] === name; })[0], r;
+  if (old) { r = JSON.parse(JSON.stringify(old)); delete r.deleted; r.group = group; }   // 前に消した部屋は、品目ごと戻します
+  else r = ghstDefault_(def || [name, group]);
+  ghstSaveRoom_(r); GHST_.room = r.id; ghstDraw();
+}
+function ghstDelRoom(i) {
+  var r = ghstRooms_()[i]; if (!r) return;
+  if (!confirm('「' + r.name + '」を備品チェックから消しますか？\n同じ名前で足すと、品目ごと戻ります。')) return;
+  r = JSON.parse(JSON.stringify(r)); r.deleted = true; ghstSaveRoom_(r);
+  if (GHST_.room === r.id) GHST_.room = ''; ghstDraw();
+}
+
+function ghstRoomHtml_(r) {
+  var b = ghstBox_(r.id), html = '<div class="ghst-room"><div class="ghst-rh"><h4>' + h(r.name) + (r.note ? '（' + h(r.note) + '）' : '') + '</h4>'
+    + '<button type="button" class="ghst-s" onclick="ghstEdit()">' + (GHST_.edit ? '✓ 直し終わる' : '品目を足す・消す') + '</button></div>';
+  html += r.items.map(function (it) {
+    var btn = GHST_.edit ? '<button type="button" class="ghst-del" onclick="ghstDelItem(\'' + it.id + '\')">削除</button>'
+      : (function () {
+          var v = b[it.id], l = ghstLast_(r.id, it.id, currentDate, true), nm = h(it.name);
+          return '<b class="ghst-k" id="ghst_k_' + it.id + '">' + (v !== undefined && v < GHST_LOW ? '△' : '') + '</b><button type="button" class="ghst-m" aria-label="' + nm + 'を1つ減らす" onclick="ghstStep(\'' + it.id + '\',-1)">−</button>'
+            + '<input class="ghst-n" id="ghst_n_' + it.id + '" inputmode="decimal" aria-label="' + nm + 'の残りの数" placeholder="' + (l ? '前回' + l.n : '数') + '" value="' + (v === undefined ? '' : v) + '" onchange="ghstInput(\'' + it.id + '\',this)">'
+            + '<button type="button" class="ghst-m" aria-label="' + nm + 'を1つ増やす" onclick="ghstStep(\'' + it.id + '\',1)">＋</button>';
+        })();
+    return '<div class="ghst-row"><span>' + h(it.name) + '</span><div>' + btn + '</div></div>';
+  }).join('') || '<div class="muted">品目がありません。「品目を足す・消す」から足してください。</div>';
+  if (!GHST_.edit && r.items.some(function (it) { return b[it.id] === undefined && ghstLast_(r.id, it.id, currentDate, true); })) html += '<button type="button" class="ghst-s" style="margin-top:8px!important" onclick="ghstSame()">残りは前回と同じ</button>';
+  if (GHST_.edit) {
+    var gone = GHST_ITEMS.concat([GHST_BUG]).filter(function (x) { return !r.items.some(function (it) { return it.name === x[1]; }); });
+    html += '<div class="ghst-add"><input id="ghst_new" aria-label="足す品目" placeholder="足す品目（例：電池）"><button type="button" onclick="ghstAddItem()">＋ 足す</button></div>'
+      + (gone.length ? '<div class="muted">候補から足す</div><div class="ghst-chips">' + gone.map(function (x) { return '<button type="button" class="ghst-s" onclick="ghstAddItem(\'' + x[0] + '\')">＋ ' + h(x[1]) + '</button>'; }).join('') + '</div>' : '');
   }
-  GH_AL.bar.style.display = 'flex';
-  document.getElementById('ghAlTxt').textContent = 'しばらく操作がないため、あと ' + sec + ' 秒でログアウトします。';
-  GH_AL.warned = true;
+  return html + '</div>';
 }
-function ghAlHide_() { GH_AL.warned = false; if (GH_AL.bar) GH_AL.bar.style.display = 'none'; }
-async function ghAlLogout_() {
-  if (GH_AL.out) return; GH_AL.out = true;
-  ghAlHide_();
-  await new Promise(function (r) { setTimeout(r, 1500); });   // 書きかけの保存（1.2秒後に送ります）が終わるのを待ちます
-  try { sessionStorage.setItem('ghAutoLogout', '1'); } catch (e) {}
-  try { await window.GHBoot.logout(); } catch (e) { location.reload(); }
-  GH_AL.out = false; GH_AL.last = Date.now();
-}
-setInterval(function () {
-  ghAlHookFrames_();
-  var min = ghAlMinutes();
-  if (!min || !ghAlActive_()) { ghAlHide_(); GH_AL.last = Date.now(); return; }
-  var left = Math.round((GH_AL.last + min * 60000 - Date.now()) / 1000);
-  if (left <= 0) return ghAlLogout_();
-  if (left <= 60) ghAlShow_(left); else if (GH_AL.warned) ghAlHide_();
-}, 1000);
-ghAlHook_(window);
-/** 設定の画面 */
-function ghAutoLogoutPage() {
-  var cur = ghAlMinutes(), admin = (typeof ghIsAdmin === 'function') ? ghIsAdmin() : true;
-  var opts = [[0, 'しない'], [5, '5分'], [10, '10分'], [15, '15分'], [20, '20分'], [30, '30分'], [60, '60分']];
-  if (!opts.some(function (o) { return o[0] === cur; })) opts.push([cur, cur + '分']);
-  app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>自動ログアウト</h2>'
-    + '<div class="notice">パソコンやスマホをしばらく触らないと、自動でログアウトします。管理者がログインしたまま席を離れても、シフト・給与などをほかの人に見られないようにするためです。<br>ログアウトの1分前に画面の下に知らせが出ます。「続けて使う」を押すか、画面を触ると、そのまま使えます。</div>'
-    + '<label>ログアウトまでの時間（操作がないとき）</label>'
-    + '<select id="ghAlSel"' + (admin ? '' : ' disabled') + '>' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
-    + (admin ? '<button class="primary" onclick="ghAutoLogoutSave()">保存</button>' : '<div class="muted">変えられるのは管理者だけです。</div>')
-    + '<div id="ghAlMsg" class="muted"></div>'
-    + '<div class="muted" style="margin-top:8px">事業所のすべての端末（パソコン・スマホ）に同じ時間が使われます。ログアウトしたあとは、ログインIDとパスワードでもう一度ログインします。</div></div>');
-}
-function ghAutoLogoutSave() {
-  var v = Number(document.getElementById('ghAlSel').value) || 0;
-  db.autoLogoutMin = v; if (typeof save === 'function') save();
-  ghAlTouch_();
-  document.getElementById('ghAlMsg').textContent = v ? ('保存しました。操作がないまま ' + v + ' 分たつと、自動でログアウトします。') : '保存しました。自動ではログアウトしません。';
-}
-
-// ===== AI連携（事業所ごとに自分のAPIキーを登録して使います） =====
-// ・APIキーは記録と同じく事業所パスワードで暗号化してクラウドに置きます（db.aiConfig）。登録・変更は管理者だけ。
-// ・AIに送るのは、その事業所の端末で開いた、その日のその方の分だけ。名前は「Aさん」などに置きかえて送ります。
-// ・「AI連携」でつながることを確かめるまでは、AIの機能の画面には入れません（ghAiGate）。
-// ・いつ・だれが・どの機能で送ったか（中身は残しません）を db.aiLog に残します。
-var GH_AI_MODELS = [['claude-haiku-5-5', '速い・安い（ふだんはこちら）'], ['claude-sonnet-5-5', 'ていねい（少し高い）']];
-function ghAiConf() { try { return (typeof db !== 'undefined' && db && db.aiConfig) || {}; } catch (e) { return {}; } }
-function ghAiReady() { var c = ghAiConf(); return !!(c.key && c.verifiedAt); }
-function ghAiIsAdmin_() { return (typeof ghIsAdmin === 'function') ? ghIsAdmin() : true; }
-
-/** AIの機能に入る前の関所：つながっていなければ、設定の案内の画面を出して止めます */
-function ghAiGate(go) {
-  if (ghAiReady()) { go(); return true; }
-  app('<div class="card"><h2>🤖 AIの機能</h2>'
-    + '<div class="warn"><b>AI連携の設定がまだのため、AIの機能は使えません。</b></div>'
-    + '<div class="notice">管理者が「設定」→「AI連携」でAPIキーを登録し、「つないで確かめる」で成功すると使えるようになります。</div>'
-    + (ghAiIsAdmin_() ? '<button class="primary" onclick="ghAiSettingsPage()">AI連携を設定する</button>' : '<div class="muted">設定できるのは管理者だけです。管理者に頼んでください。</div>')
-    + '<button onclick="home()">← トップへ戻る</button></div>');
-  return false;
-}
-
-/** 設定の画面 */
-function ghAiSettingsPage() {
-  var c = ghAiConf(), admin = ghAiIsAdmin_(), ready = ghAiReady();
-  var masked = c.key ? (String(c.key).slice(0, 10) + '…' + String(c.key).slice(-4)) : '';
-  var log = (db.aiLog || []).slice(0, 30).map(function (x) {
-    return '<tr><td>' + h(String(x.at || '').replace('T', ' ').slice(0, 16)) + '</td><td>' + h(x.who || '') + '</td><td>' + h(x.what || '') + '</td><td>' + h(x.chars || '') + '</td><td>' + (x.ok ? '○' : '×') + '</td></tr>';
+function ghstHtml_() {
+  var rooms = ghstRooms_(), wk = ghstWeek_(currentDate), groups = ghstGroups_();
+  var chips = groups.map(function (g) {
+    var list = rooms.map(function (r, i) {
+      if (groups[ghstGi_(r)] !== g) return '';
+      var left = ghstLeft_(r), all = r.items.length && !left;
+      return '<span class="ghst-rc"><button type="button" class="ghst-chip' + (GHST_.room === r.id ? ' on' : '') + (all ? ' ok' : '') + '" aria-expanded="' + (GHST_.room === r.id) + '" id="ghst_c_' + i + '" onclick="ghstOpen(' + i + ')">' + ghstChipIn_(r) + '</button>' + (GHST_.rooms ? '<button type="button" class="ghst-del" aria-label="' + h(r.name) + 'を消す" onclick="ghstDelRoom(' + i + ')">削除</button>' : '') + '</span>';
+    }).join('');
+    return list ? '<div class="ghst-g"><b>' + h(g) + '</b><div class="ghst-chips">' + list + '</div></div>' : '';
   }).join('');
-  app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>🤖 AI連携</h2>'
-    + (ready ? '<div class="ok"><b>つながっています。</b>（' + h(String(c.verifiedAt).slice(0, 10)) + ' に確認・' + h(c.by || '') + '）<br>使うAI：' + h(ghAiModelName_(c.model)) + '　キー：' + h(masked) + '</div>'
-      : '<div class="warn"><b>まだつながっていません。</b>APIキーを登録して「つないで確かめる」が成功するまで、AIの機能は使えません。</div>')
-    + '<div class="notice">AIは、日報の文章づくりなどの<b>下書き</b>を手伝います。できた文は必ず職員が読んで確かめてから使います。</div>'
-    + '<details open style="margin:10px 0"><summary><b>💴 料金について（アプリとは別にかかります）</b></summary><div class="warn" style="margin-top:6px">'
-    + '・AIの利用料は、このアプリの料金には<b>含まれていません</b>。AIの会社（Anthropic）に、事業所から<b>別に</b>支払います。<br>'
-    + '・料金は使った分だけかかります（「AIで日報の文にする」を押すたびに、送った文字の量に応じてかかります）。今の単価は Anthropic の料金のページで確かめてください。<br>'
-    + '・先にクレジット（前払いの残高）を買っておき、使った分がそこから引かれる形です。残高がなくなると、AIの機能は止まります（記録はふつうに使えます）。<br>'
-    + '・使いすぎを防ぐため、Anthropic の管理画面で<b>月の上限額</b>を必ず決めておいてください。'
-    + '</div></details>'
-    + '<details style="margin:10px 0"><summary><b>🔗 連携のしかた（はじめての方へ）</b></summary><ol style="margin:6px 0 0;line-height:1.8">'
-    + '<li>パソコンで Anthropic の管理画面（console.anthropic.com）を開き、事業所のメールアドレスでアカウントを作ります。</li>'
-    + '<li>「Billing（支払い）」で支払い方法を登録し、クレジットを買います（はじめは少額で足ります）。</li>'
-    + '<li>「Limits（上限）」で、月に使ってよい上限額を決めます。</li>'
-    + '<li>「API Keys」で「Create Key」を押し、名前（例：こもれび統合版）を付けてキーを作ります。表示された <b>sk-ant-</b> で始まる文字をコピーします（このときしか表示されません）。</li>'
-    + '<li>この画面の「APIキー」に貼り付け、使うAIを選んで「つないで確かめる」を押します。「つながっています」と出たら完了です。</li>'
-    + '</ol></details>'
-    + '<details style="margin:10px 0"><summary><b>🔒 データの守り方</b></summary><div class="notice" style="margin-top:6px">'
-    + '・APIキーは事業所パスワードで暗号化して保存し、ほかの事業所や販売元からは見えません。<br>'
-    + '・AIに送るのは、その日のその方の記録だけです。利用者さんの名前は「Aさん」などに置きかえて送ります。<br>'
-    + '・キーが漏れたら、Anthropic の管理画面でそのキーを止めて作り直し、ここで入れ直してください。キーで見られるのはAIの利用だけで、記録は見られません。'
-    + '</div></details>'
-    + (admin
-      ? '<label>APIキー' + (c.key ? '（入れ直すときだけ入力）' : '') + '</label><input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-…">'
-        + '<label>使うAI</label><select id="aiModel">' + GH_AI_MODELS.map(function (m) { return '<option value="' + m[0] + '"' + ((c.model || GH_AI_MODELS[0][0]) === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select>'
-        + '<div class="toolbar"><button class="primary" onclick="ghAiConnect()">つないで確かめる</button>' + (c.key ? '<button class="red" onclick="ghAiRemove()">AI連携をやめる（キーを消す）</button>' : '') + '</div>'
-        + '<div id="aiMsg" class="muted"></div>'
-      : '<div class="muted">APIキーの登録・変更は管理者だけができます。</div>')
-    + '<h3 style="margin-top:16px">AIに送った記録（直近30件・中身は残していません）</h3>'
-    + (log ? '<div style="overflow-x:auto"><table><tr><th>日時</th><th>だれが</th><th>機能</th><th>文字数</th><th>結果</th></tr>' + log + '</table></div>' : '<div class="muted">まだありません。</div>')
-    + '</div>');
+  var cur = GHST_.room ? ghstRoom_(GHST_.room) : null;
+  return '<div class="card"><h3>備品チェック（各居室）<span class="gh-cnt">' + ghstCnt_() + '</span></h3>'
+    + '<div class="muted">' + ghstMd_(wk) + '〜' + ghstMd_(wk, 6) + ' の週のぶん。部屋を押して、残りの数を書きます。1個より少ないと △ が付き、トップページに出ます（使いかけは 0.5 など）。</div>' + (chips || '<div class="notice">部屋がまだありません。建物と利用者の部屋番号を登録すると自動で並びます。「部屋を足す・消す」でも足せます。</div>')
+    + '<button type="button" class="ghst-s" onclick="ghstRoomsEdit()">' + (GHST_.rooms ? '✓ 直し終わる' : '部屋を足す・消す') + '</button>'
+    + (GHST_.rooms ? '<div class="ghst-add"><input id="ghst_rname" aria-label="足す部屋" placeholder="足す部屋（例：101）"><select id="ghst_rgroup" aria-label="建物">' + groups.map(function (g) { return '<option>' + h(g) + '</option>'; }).join('') + '</select><button type="button" onclick="ghstAddRoom()">＋ 足す</button></div>' : '')
+    + (cur ? ghstRoomHtml_(cur) : '')
+    + '<div id="ghstBuy">' + ghstBuyHtml_() + '</div>'
+    + '</div>';
 }
-function ghAiModelName_(m) { var x = GH_AI_MODELS.filter(function (a) { return a[0] === m; })[0]; return x ? x[1] : (m || GH_AI_MODELS[0][1]); }
-function ghAiWho_() { try { return (window.GHBoot && GHBoot.Cloud && GHBoot.Cloud.userEmail && GHBoot.Cloud.userEmail()) || ''; } catch (e) { return ''; } }
-async function ghAiConnect() {
-  var msg = document.getElementById('aiMsg'), c = ghAiConf();
-  var key = String(document.getElementById('aiKey').value || '').trim() || c.key || '';
-  var model = document.getElementById('aiModel').value;
-  if (!key) { msg.textContent = 'APIキーを入れてください。'; return; }
-  if (!/^sk-ant-/.test(key)) { msg.textContent = 'Anthropic のAPIキー（sk-ant- で始まるもの）を入れてください。'; return; }
-  msg.textContent = 'つないで確かめています…';
-  try {
-    var t = await ghAiCall_({ key: key, model: model }, 'あなたは接続確認の相手です。', '「OK」とだけ返してください。', 20);
-    db.aiConfig = { provider: 'anthropic', key: key, model: model, verifiedAt: new Date().toISOString(), by: ghAiWho_() };
-    ghAiLog_('接続の確認', 10, true);
-    if (typeof save === 'function') save();
-    ghAiSettingsPage();
-    var m2 = document.getElementById('aiMsg'); if (m2) m2.textContent = 'つながりました（返事：' + String(t).slice(0, 20) + '）。AIの機能が使えるようになりました。';
-  } catch (e) {
-    msg.textContent = 'つながりませんでした：' + (e.message || e);
-  }
+function ghstDraw() { var el = document.getElementById('ghstBox'); if (el) el.innerHTML = ghstHtml_(); }
+/** 手順の画面に「備品管理」のボタンを足します。開いているときは、日付とボタンのほかの手順を隠します。 */
+function ghstTab_() {
+  var tabs = document.querySelector('#app .mn-tabs'); if (!tabs || document.getElementById('ghstTab')) return;
+  var t = document.createElement('button'); t.id = 'ghstTab'; t.type = 'button'; t.className = 'mn-tab' + (GHST_.tab ? ' on' : ''); t.innerHTML = '備品管理<small>在庫の数</small>'; t.onclick = ghstShow;
+  if (GHST_.tab) Array.prototype.forEach.call(tabs.querySelectorAll('.mn-tab.on'), function (b) { b.classList.remove('on'); });
+  tabs.appendChild(t); if (!GHST_.tab) return;
+  Array.prototype.forEach.call(tabs.parentNode.children, function (c) { if (c !== tabs && !c.querySelector('input[type=date]')) c.style.display = 'none'; });
+  var el = document.createElement('div'); el.id = 'ghstBox'; tabs.parentNode.insertBefore(el, tabs.nextSibling); ghstDraw();
 }
-function ghAiRemove() {
-  if (!confirm('AI連携をやめて、登録したAPIキーを消しますか？\nAIの機能は使えなくなります（記録は消えません）。')) return;
-  delete db.aiConfig; if (typeof save === 'function') save(); ghAiSettingsPage();
+function ghstShow() { GHST_.tab = true; mnRender(); }
+/** トップページのいちばん上に、少なくなっている備品を出します。 */
+function ghstHome_() {
+  var old = document.getElementById('ghstHome'); if (old) old.remove();
+  var app_ = document.getElementById('app'), low = ghstLow_(todayISO()); if (!app_ || !low.length) return;
+  var by = {}, names = [];
+  low.forEach(function (x) { if (!by[x.r.name]) { by[x.r.name] = []; names.push(x.r.name); } by[x.r.name].push(h(x.it.name) + '（残り' + x.n + (x.told ? '・告知済み' : '') + '）'); });
+  var el = document.createElement('div'); el.id = 'ghstHome'; el.className = 'card';
+  el.innerHTML = '<h3>△ 備品が少なくなっています（' + low.length + '件）</h3>' + names.map(function (n) { return '<div class="ghst-hl"><b>' + h(n) + '</b><span>' + by[n].join('、') + '</span></div>'; }).join('')
+    + '<div class="muted">必ず、買う前に利用者に告知してください。</div><button type="button" onclick="ghstGo()">備品チェックを開く</button>';
+  app_.insertBefore(el, app_.firstChild);
 }
-function ghAiLog_(what, chars, ok) {
-  db.aiLog = [{ at: new Date().toISOString(), who: ghAiWho_(), what: what, chars: chars, ok: !!ok }].concat(db.aiLog || []).slice(0, 200);
-}
-
-/** Anthropic の API を呼びます（パソコン版・スマホ版とも、この端末から直接） */
-async function ghAiCall_(conf, system, user, maxTokens) {
-  var res;
-  try {
-    res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': conf.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: conf.model || GH_AI_MODELS[0][0], max_tokens: maxTokens || 1000, system: system, messages: [{ role: 'user', content: user }] })
-    });
-  } catch (e) { throw new Error('インターネットにつながっていないか、AIの会社に届きませんでした'); }
-  var j = null; try { j = await res.json(); } catch (e) {}
-  if (!res.ok) {
-    var m = (j && j.error && j.error.message) || ('エラー ' + res.status);
-    if (res.status === 401) m = 'APIキーが正しくありません（' + m + '）';
-    else if (res.status === 429) m = '使いすぎの制限か、上限額に届いています（' + m + '）';
-    else if (res.status === 404) m = '選んだAIが使えません（' + m + '）';
-    throw new Error(m);
-  }
-  return ((j && j.content) || []).map(function (b) { return b.text || ''; }).join('').trim();
-}
-
-/** 名前を「Aさん」「Bさん」…に置きかえます（本人はAさん。ほかの利用者さんも置きかえます） */
-function ghAiMasker_(rid) {
-  var list = [], map = [], abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  var rs = (typeof activeResidents === 'function' ? activeResidents() : (db.residents || [])).slice();
-  rs.sort(function (a, b) { return a.id === rid ? -1 : b.id === rid ? 1 : 0; });
-  rs.forEach(function (r, i) {
-    var tag = abc[i % 26] + 'さん', full = String(r.name || '').replace(/[\s　]*様$/, '').trim();
-    var names = [full, full.replace(/[\s　]/g, '')];
-    var sur = full.split(/[\s　]/)[0]; if (sur && sur.length >= 2 && sur !== full) names.push(sur);
-    names.filter(Boolean).sort(function (a, b) { return b.length - a.length; }).forEach(function (n) { list.push([n, tag]); });
-    map.push([tag, full]);
-  });
-  return {
-    mask: function (s) { s = String(s || ''); list.forEach(function (p) { s = s.split(p[0] + '様').join(p[1]).split(p[0] + 'さん').join(p[1]).split(p[0]).join(p[1]); }); return s; },
-    unmask: function (s) { s = String(s || ''); map.forEach(function (p) { s = s.split(p[0]).join(p[1] + '様'); }); return s; }
-  };
-}
-
-/* ---------- 機能1：日報の文章づくり（記録の画面の「日中」「夜間」） ---------- */
-var GH_AI_REPORT_SYSTEM = [
-  'あなたは障害福祉サービス（共同生活援助・グループホーム）の日報の文章を整える係です。',
-  '職員のメモと、その日のチェック項目をもとに、日報の「日中の様子」「夜間の様子」の文を作ります。',
-  '決まり：',
-  '・監査で読まれても問題のない、事実だけの落ち着いた文にする。推測や大げさな言い方、診断のような言い方はしない。',
-  '・利用者さんの動きは「〜される」「〜された」「〜と話されていた」の敬語で書く。',
-  '・メモにないことは足さない。メモにある出来事・言葉・時刻はすべて残す。',
-  '・1文は短く、文の終わりは「。」。日中は2〜4文程度。',
-  '・夜間のメモが空なら「特変なし。」とだけ書く。',
-  '・名前は「Aさん」などのまま使う（本人のことは主語を省いてよい）。',
-  '・見本：「日中は作業所へ通所される。帰宅後は居室にてパソコンで動画を視聴して過ごされる。」',
-  '答えは次のJSONだけを返す：{"day":"日中の文","night":"夜間の文"}'
-].join('\n');
-function ghAiReportStart(rid) {
-  ghAiGate(function () { ghAiReportRun_(rid); });
-}
-async function ghAiReportRun_(rid) {
-  var r = R(rid), rec = (db.records || {})[recordKey(rid, currentDate)] || {};
-  var dayNow = (document.getElementById('rec_day') || {}).value, nightNow = (document.getElementById('rec_night') || {}).value;
-  if (dayNow == null) dayNow = rec.day || ''; if (nightNow == null) nightNow = rec.night || '';
-  if (!String(dayNow).trim() && !String(nightNow).trim()) { alert('「日中」か「夜間」に、メモ（単語だけでもかまいません）を入れてから押してください。'); return; }
-  var mk = ghAiMasker_(rid), items = [];
-  try { recordItemsFor(rid).forEach(function (it) { var st = (rec.items || {})[it] || defStatus(it); if (st) items.push(itemLabel(it) + '：' + st); }); } catch (e) {}
-  var user = '日付：' + currentDate + '\n本人：Aさん\n'
-    + 'チェック項目：' + (items.join('、') || 'なし') + '\n'
-    + (rec.temp ? '体温：' + rec.temp + '℃\n' : '')
-    + '日中のメモ：' + mk.mask(dayNow || '（なし）') + '\n'
-    + '夜間のメモ：' + mk.mask(nightNow || '（なし）') + '\n';
-  ghAiBusy_(true);
-  var out = null;
-  try {
-    var txt = await ghAiCall_(ghAiConf(), GH_AI_REPORT_SYSTEM, user, 800);
-    var m = txt.match(/\{[\s\S]*\}/); out = JSON.parse(m ? m[0] : txt);
-    ghAiLog_('日報の文章づくり', user.length, true);
-  } catch (e) {
-    ghAiLog_('日報の文章づくり', user.length, false);
-    ghAiBusy_(false); if (typeof save === 'function') save();
-    alert('AIで文を作れませんでした：' + (e.message || e)); return;
-  }
-  ghAiBusy_(false); if (typeof save === 'function') save();
-  var day = mk.unmask(out.day || ''), night = mk.unmask(out.night || '') || '特変なし。';
-  ghAiPreview_(r.name, dayNow, nightNow, day, night, function (day, night) {
-    var d = document.getElementById('rec_day'), n = document.getElementById('rec_night');
-    if (d && n) { d.value = day; n.value = night; saveRecordText(rid); }
-    else { var x = ensureRecord(rid); x.day = day; x.night = night; autoUpdateReports(rid); }
-  });
-}
-function ghAiBusy_(on) {
-  var el = document.getElementById('ghAiBusy');
-  if (!on) { if (el) el.remove(); return; }
-  if (el) return;
-  el = document.createElement('div'); el.id = 'ghAiBusy';
-  el.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:9999;display:flex;align-items:center;justify-content:center';
-  el.innerHTML = '<div style="background:#fff;padding:20px 26px;border-radius:14px;font-size:16px">🤖 AIが文を作っています…</div>';
-  document.body.appendChild(el);
-}
-function ghAiPreview_(name, dayOld, nightOld, day, night, onOk) {
-  var el = document.createElement('div'); el.id = 'ghAiPrev';
-  el.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px';
-  el.innerHTML = '<div style="background:#fff;border-radius:14px;padding:18px;max-width:640px;width:100%;max-height:90vh;overflow:auto">'
-    + '<h3 style="margin-top:0">🤖 AIの下書き（' + h(name) + '）</h3>'
-    + '<div class="notice">内容が合っているか読んでから使ってください。直したいところは、使ったあと記録の欄で直せます。</div>'
-    + '<label>日中</label><textarea id="aiPvDay" style="min-height:90px">' + h(day) + '</textarea><div class="muted tiny">元のメモ：' + h(dayOld || '（なし）') + '</div>'
-    + '<label>夜間</label><textarea id="aiPvNight" style="min-height:60px">' + h(night) + '</textarea><div class="muted tiny">元のメモ：' + h(nightOld || '（なし）') + '</div>'
-    + '<div class="toolbar"><button class="primary" id="aiPvOk">この文にする</button><button id="aiPvNo">やめる（元のまま）</button></div></div>';
-  document.body.appendChild(el);
-  document.getElementById('aiPvNo').onclick = function () { el.remove(); };
-  document.getElementById('aiPvOk').onclick = function () {
-    var d2 = document.getElementById('aiPvDay').value, n2 = document.getElementById('aiPvNight').value;
-    el.remove(); onOk(d2, n2);
-  };
-}
-// 記録の画面に「AIで日報の文にする」ボタンを足します
+function ghstGo() { ghNav('manual'); ghstShow(); window.scrollTo(0, 0); }
 (function () {
-  if (typeof recordPage !== 'function') return;
-  var before = recordPage;
-  recordPage = function (rid) {
-    var r = before.apply(this, arguments);
-    try {
-      var d = document.getElementById('rec_memo');
-      if (d && !document.getElementById('ghAiRepBtn')) {
-        var b = document.createElement('button'); b.id = 'ghAiRepBtn'; b.type = 'button';
-        b.textContent = '🤖 AIで日報の文にする（日中・夜間）'; b.style.marginTop = '8px';
-        b.onclick = function () { ghAiReportStart(rid); };
-        d.insertAdjacentElement('afterend', b);
-        var s = document.createElement('div'); s.id = 'ghAiRepNote'; s.className = 'muted tiny'; s.style.cssText = 'margin-top:4px;line-height:1.7';
-        s.innerHTML = (ghAiReady() ? '' : '<b style="color:#b45309">AI連携の設定がまだのため使えません（管理者が「設定」→「AI連携」で設定します）</b><br>')
-          + '<b>⚠ AIを使うときの注意</b><br>'
-          + '・AIの文は<b>下書き</b>です。事実と違うことが書かれることがあるので、必ず読んで確かめてから「この文にする」を押してください。<br>'
-          + '・メモに、住所・電話番号・病名・受給者証番号など、日報にいらない個人の情報は書かないでください（名前は自動で置きかえて送ります）。<br>'
-          + '・押すたびに、AIの利用料（アプリとは<b>別料金</b>）がかかります。同じ日に何度も押さないようにしてください。';
-        b.insertAdjacentElement('afterend', s);
-      }
-    } catch (e) {}
-    return r;
-  };
+  if (typeof window.mnRender !== 'function' || window.mnRender.__ghst) return;
+  var css = document.createElement('style');
+  css.textContent = '#ghstBox h3{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 8px}#ghstBox h3 .gh-cnt{font-size:13px;font-weight:700;color:#64748b}#ghstTab.on{background:#b45309;border-color:#b45309}#ghstTab.on small{color:#fff}.ghst-g{margin:10px 0}.ghst-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.ghst-rc{display:inline-flex;align-items:center;gap:4px}'
+    + '#ghstBox button{width:auto;margin:0;cursor:pointer}#ghstBox .ghst-chip{border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:10px;padding:8px 12px;font-size:15px;font-weight:800;min-height:44px}.ghst-chip small{margin-left:6px;font-weight:600;font-size:12px}'
+    + '#ghstBox .ghst-chip.ok{background:#dcfce7;border-color:#16a34a;color:#166534}#ghstBox .ghst-chip.on{outline:3px solid #4f46e5;outline-offset:1px}'
+    + '#ghstBox .ghst-s{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}'
+    + '.ghst-room,.ghst-buy{margin-top:14px;border-top:2px solid #cbd5e1;padding-top:10px}.ghst-room h4,.ghst-buy h4{margin:0;font-size:16px}.ghst-rh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}'
+    + '.ghst-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #eef2f7}.ghst-row>span{flex:1;min-width:0;font-weight:700}.ghst-row>div{display:flex;gap:6px;flex:0 0 auto}'
+    + '#ghstBox .ghst-m{width:44px;height:44px;padding:0;border:2px solid #cbd5e1;background:#fff;color:#64748b;border-radius:10px;font-size:18px;font-weight:900}'
+    + '#ghstBox .ghst-n{width:66px;height:44px;margin:0;padding:4px;text-align:center;font-size:17px;font-weight:800;box-sizing:border-box}#ghstBox .ghst-n::placeholder{font-size:12px;font-weight:600;color:#64748b}.ghst-k{width:20px;font-size:19px;color:#b45309;align-self:center;text-align:center}.ghst-chip small{pointer-events:none}'
+    + '#ghstHome{border:2px solid #d97706;background:#fffbeb}#ghstHome h3{margin:0 0 6px;color:#92400e}.ghst-hl{display:flex;gap:10px;padding:5px 0;border-top:1px solid #fde68a}.ghst-hl b{flex:0 0 52px}'
+    + '#ghstBox .ghst-del{border:1px solid #fecaca;background:#fff1f2;color:#b91c1c;border-radius:8px;padding:8px 10px;font-size:13px}'
+    + '#ghstBox .ghst-told{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:700}#ghstBox .ghst-told.on{background:#dcfce7;border-color:#16a34a;color:#166534}'
+    + '.ghst-add{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}#ghstBox .ghst-add input{flex:1;min-width:140px;width:auto;margin:0}#ghstBox .ghst-add select{width:auto;margin:0}';
+  document.head.appendChild(css);
+  var base = window.mnRender;
+  var w = function () { var r = base.apply(this, arguments); try { ghstTab_(); } catch (e) { console.error(e); } return r; };
+  w.__ghst = true; w.__ghWrapped = base.__ghWrapped;
+  window.mnRender = w;
+  if (typeof window.home === 'function') {
+    var hb = window.home, hw = function () { var r = hb.apply(this, arguments); try { ghstHome_(); } catch (e) { console.error(e); } return r; };
+    hw.__ghWrapped = hb.__ghWrapped; window.home = hw;
+    var on = document.querySelector('[data-nav="home"].on');
+    if (on && !document.querySelector('#app .mn-tabs')) try { ghstHome_(); } catch (e) { console.error(e); }   // もうトップページを開いていたとき
+  }
+  ['mnSwitch', 'manualPage'].forEach(function (n) {   // 早番・日勤・遅番を押したとき、メニューの「手順」を押したときは、手順に戻します
+    var f = window[n]; if (typeof f !== 'function') return;
+    var g = function () { GHST_.tab = false; return f.apply(this, arguments); }; g.__ghWrapped = f.__ghWrapped; window[n] = g;
+  });
+  try { ghstTab_(); } catch (e) { console.error(e); }   // もう手順の画面を開いていたとき
 })();
 </script></template>
 <script>// 自動でログアウトしたあと、ログイン画面に一言だけ出します（ログイン前の画面で動きます）
