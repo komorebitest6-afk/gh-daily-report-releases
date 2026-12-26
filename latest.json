@@ -1,8 +1,8 @@
 {
- "version": "3.19.2",
+ "version": "3.19.3",
  "electron": "45.6.1",
- "asar": "app/app-3.19.2.asar",
- "asarSha256": "53d82d9bae98c1ddf0e213b5ef7efb0b8c82d08465cdaaff9501baf463f586c3",
- "notes": "備品管理：一覧に＋／−のボタン、設定で表示する部屋を選べます",
+ "asar": "app/app-3.19.3.asar",
+ "asarSha256": "7be19c3afeb69d784a7a055bb482dd8ce86403f0bcbe6d1cb54304a99837620f",
+ "notes": "備品管理：毎日の在庫確認に変更、「前回と同じ」ボタンを追加",
  "date": "2026-12-26"
 }
