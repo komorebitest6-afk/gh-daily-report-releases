@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.19.0</title>
+  <title>GH DAILY REPORT v3.19.2</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.19.0<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.19.2<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -9902,6 +9902,7 @@ async function ghMealSettingsSave() {
    ・建物ごとの一覧（品目×部屋）でも書けます。数の隣に、昨日の時点の数を出します
    ・1個より少なくなった品目には △ が付き、「買う物」とトップページに出ます。買う前に利用者へ告知したことも残します
    ・品目は部屋ごとに足したり消したりできます。部屋も足したり消したりできます
+   ・確認しない部屋は、設定の「備品チェックの部屋」で表示しないようにできます（数や品目は残ります）
    ・部屋は、登録してある建物と利用者の部屋番号から自動で並びます（事業所ごとの部屋はここに書きません）
      建物の名前に Ⅰ・Ⅱ などが入っているときは「Ⅱ101」のように付けます
    ・本番GHAI（追加機能）にも同じ画面があります（appsscript-patches/stock-check-ghai.js）
@@ -9939,12 +9940,15 @@ function ghstDefault_(d) {
   return { id: d[0], name: d[0], group: d[1], note: d[2] || '', items: GHST_ITEMS.map(function (x) { return { id: x[0], name: x[1] }; }) };
 }
 /** 部屋の一覧（もとからある部屋に、直した内容と足した部屋を重ねます） */
-function ghstRooms_() {
+/** 全部の部屋（表示しない部屋も。手で足して消した部屋だけは出しません） */
+function ghstAll_() {
   var saved = db.stockRooms || {}, out = [], known = {};
-  ghstAuto_().forEach(function (d) { known[d[0]] = 1; var s = saved[d[0]]; if (s && s.deleted) return; out.push(s ? Object.assign({}, s, { group: d[1] }) : ghstDefault_(d)); });
+  ghstAuto_().forEach(function (d) { known[d[0]] = 1; var s = saved[d[0]]; out.push(s ? Object.assign({}, s, { group: d[1] }) : ghstDefault_(d)); });
   Object.keys(saved).sort().forEach(function (id) { if (!known[id] && !saved[id].deleted) out.push(saved[id]); });
   return out.sort(function (a, b) { return ghstGi_(a) - ghstGi_(b); });
 }
+/** 備品チェックに出す部屋 */
+function ghstRooms_() { return ghstAll_().filter(function (r) { return !r.deleted && !r.hidden; }); }
 function ghstGi_(r) { var g = ghstGroups_(), i = g.indexOf(r.group); return i < 0 ? g.length - 1 : i; }
 function ghstRoom_(id) { return ghstRooms_().filter(function (r) { return r.id === id; })[0] || null; }
 function ghstSaveRoom_(r) { db.stockRooms = db.stockRooms || {}; db.stockRooms[r.id] = JSON.parse(JSON.stringify(r)); save(); }
@@ -9995,9 +9999,13 @@ function ghstInput(k, el, ri) {
   ghstSet_(r.id, k, t === '' ? '' : Number(t)); show();
   if (ri !== undefined) el.parentNode.classList.toggle('low', el.value !== '' && Number(el.value) < GHST_LOW);
 }
-function ghstStep(k, d) {
-  var rid = GHST_.room, l = ghstCur_(rid, k) || ghstPrev_(rid, k), n = Math.max(0, Math.round(((l ? l.n : 0) + d) * 100) / 100);
-  ghstSet_(rid, k, n); var el = document.getElementById('ghst_n_' + k); if (el) el.value = n;
+/** 1つ増やす・減らす。ri：部屋の番号、btn：押したボタン（どちらも一覧のときだけ） */
+function ghstStep(k, d, ri, btn) {
+  var r = ri === undefined ? ghstRoom_(GHST_.room) : ghstRooms_()[ri]; if (!r) return;
+  var l = ghstCur_(r.id, k) || ghstPrev_(r.id, k), n = Math.max(0, Math.round(((l ? l.n : 0) + d) * 100) / 100);
+  ghstSet_(r.id, k, n);
+  var el = btn ? btn.parentNode.querySelector('input') : document.getElementById('ghst_n_' + k); if (el) el.value = n;
+  if (btn) btn.parentNode.classList.toggle('low', n < GHST_LOW);
 }
 /** まだ書いていない品目を、前回と同じ数にします。 */
 function ghstSame() {
@@ -10048,7 +10056,7 @@ function ghstAddRoom() {
   if (!name) { alert('部屋の名前を入れてください。'); return; }
   if (ghstRooms_().some(function (r) { return r.name === name; })) { alert('「' + name + '」は、もうあります。'); return; }
   var old = (db.stockRooms || {})[name], def = ghstAuto_().filter(function (d) { return d[0] === name; })[0], r;
-  if (old) { r = JSON.parse(JSON.stringify(old)); delete r.deleted; r.group = group; }   // 前に消した部屋は、品目ごと戻します
+  if (old) { r = JSON.parse(JSON.stringify(old)); delete r.deleted; delete r.hidden; r.group = group; }   // 前に消した部屋は、品目ごと戻します
   else r = ghstDefault_(def || [name, group]);
   ghstSaveRoom_(r); GHST_.room = r.id; ghstDraw();
 }
@@ -10057,6 +10065,31 @@ function ghstDelRoom(i) {
   if (!confirm('「' + r.name + '」を備品チェックから消しますか？\n同じ名前で足すと、品目ごと戻ります。')) return;
   r = JSON.parse(JSON.stringify(r)); r.deleted = true; ghstSaveRoom_(r);
   if (GHST_.room === r.id) GHST_.room = ''; ghstDraw();
+}
+
+/** 設定：備品チェックに出す部屋を選びます。 */
+function ghstRoomSetPage() {
+  var all = ghstAll_(), gs = ghstGroups_(), on = all.filter(function (r) { return !r.deleted && !r.hidden; }).length;
+  app('<div class="card"><button onclick="settingsPage()">← 設定へ戻る</button><h2>備品チェックの部屋</h2>'
+    + '<div class="notice">チェックを外した部屋は、「手順」→「備品管理」と、ホームの「備品が少なくなっています」に出なくなります。<br>数や品目は残るので、チェックを入れるといつでも戻せます。</div>'
+    + '<div class="muted">表示する部屋：' + on + '／' + all.length + '</div>'
+    + gs.map(function (g, gi) {
+        var list = all.map(function (r, i) {
+          if (Math.min(ghstGi_(r), gs.length - 1) !== gi) return '';
+          var ok = !r.deleted && !r.hidden;
+          return '<label class="ghst-set' + (ok ? ' on' : '') + '"><input type="checkbox"' + (ok ? ' checked' : '') + ' onchange="ghstRoomSet(' + i + ',this.checked)"><b>' + h(r.name) + '</b>' + (r.note ? '<span class="muted">' + h(r.note) + '</span>' : '') + '<span class="ghst-sv">' + (ok ? '表示する' : '表示しない') + '</span></label>';
+        }).join('');
+        return list ? '<h3>' + h(g) + '</h3>' + list : '';
+      }).join('')
+    + (all.length ? '' : '<div class="muted">部屋がまだありません。</div>') + '<button type="button" style="margin-top:14px" onclick="ghstGo()">備品管理を開く</button></div>');
+  if (typeof ghMarkNav === 'function') ghMarkNav('settings');
+  if (typeof ghLastView !== 'undefined') ghLastView = { name: 'ghstRoomSetPage', args: [] };   // ほかの端末の更新を読み込んでも、この画面のまま描き直します
+}
+function ghstRoomSet(i, on) {
+  var r = ghstAll_()[i]; if (!r) return; r = JSON.parse(JSON.stringify(r));
+  if (on) { delete r.hidden; delete r.deleted; } else r.hidden = true;
+  if (!on && GHST_.room === r.id) GHST_.room = '';
+  ghstSaveRoom_(r); var y = window.scrollY; ghstRoomSetPage(); window.scrollTo(0, y);
 }
 
 function ghstRoomHtml_(r) {
@@ -10085,6 +10118,7 @@ function ghstNames_() { var rs = ghstRooms_(), gs = ghstGroups_(); return gs.fil
 /** 建物の一覧（たて：品目、よこ：部屋）。数の隣に昨日の数を出します。 */
 function ghstListHtml_(g) {
   var gs = ghstGroups_(), cols = [], names = [];
+  var pm = function (c, it, n, d) { return '<button type="button" class="ghst-pm" aria-label="' + h(c.r.name + ' ' + n) + 'を1つ' + (d < 0 ? '減らす' : '増やす') + '" onclick="ghstStep(\'' + it.id + '\',' + d + ',' + c.i + ',this)">' + (d < 0 ? '−' : '＋') + '</button>'; };
   ghstRooms_().forEach(function (r, i) { if (gs[Math.min(ghstGi_(r), gs.length - 1)] === g) cols.push({ r: r, i: i }); });
   cols.forEach(function (c) { c.r.items.forEach(function (it) { if (names.indexOf(it.name) < 0) names.push(it.name); }); });
   return '<div class="ghst-room"><h4>' + h(g) + 'の一覧</h4><div class="muted">左が今の数、右の小さい字が' + (currentDate === todayISO() ? '昨日' : '前の日') + 'の時点の数です。部屋の名前を押すと、その部屋だけを開きます。</div><div class="ghst-sc"><table class="ghst-t"><thead><tr><th>品目</th>'
@@ -10093,7 +10127,7 @@ function ghstListHtml_(g) {
         return '<tr><th>' + h(n) + '</th>' + cols.map(function (c) {
           var it = c.r.items.filter(function (x) { return x.name === n; })[0]; if (!it) return '<td class="no">／</td>';
           var cur = ghstCur_(c.r.id, it.id), l = ghstPrev_(c.r.id, it.id);
-          return '<td><div class="ghst-c' + (cur && cur.n < GHST_LOW ? ' low' : '') + '"><input inputmode="decimal" aria-label="' + h(c.r.name + ' ' + n) + 'の残りの数" placeholder="' + (l ? '前' + l.n : '') + '" value="' + (cur ? cur.n : '') + '" onchange="ghstInput(\'' + it.id + '\',this,' + c.i + ')"><small class="ghst-y">' + ghstYest_(c.r.id, it.id) + '</small></div></td>';
+          return '<td><div class="ghst-c' + (cur && cur.n < GHST_LOW ? ' low' : '') + '">' + pm(c, it, n, -1) + '<input inputmode="decimal" aria-label="' + h(c.r.name + ' ' + n) + 'の残りの数" placeholder="' + (l ? '前' + l.n : '') + '" value="' + (cur ? cur.n : '') + '" onchange="ghstInput(\'' + it.id + '\',this,' + c.i + ')">' + pm(c, it, n, 1) + '<small class="ghst-y">' + ghstYest_(c.r.id, it.id) + '</small></div></td>';
         }).join('') + '</tr>';
       }).join('') + '</tbody></table></div></div>';
 }
@@ -10111,8 +10145,8 @@ function ghstHtml_() {
   }).join('');
   var cur = GHST_.room ? ghstRoom_(GHST_.room) : null;
   return '<div class="card"><h3>備品チェック（各居室）<span class="gh-cnt">' + ghstCnt_() + '</span></h3>'
-    + '<div class="muted">' + ghstMd_(wk) + '〜' + ghstMd_(wk, 6) + ' の週のぶん。「一覧で見る」か部屋を押して、残りの数を書きます。1個より少ないと △ が付き、トップページに出ます（使いかけは 0.5 など）。</div>' + (chips || '<div class="notice">部屋がまだありません。建物と利用者の部屋番号を登録すると自動で並びます。「部屋を足す・消す」でも足せます。</div>')
-    + '<button type="button" class="ghst-s" onclick="ghstRoomsEdit()">' + (GHST_.rooms ? '✓ 直し終わる' : '部屋を足す・消す') + '</button>'
+    + '<div class="muted">' + ghstMd_(wk) + '〜' + ghstMd_(wk, 6) + ' の週のぶん。「一覧で見る」か部屋を押して、残りの数を書きます。1個より少ないと △ が付き、トップページに出ます（使いかけは 0.5 など）。</div>' + (chips || '<div class="notice">部屋がまだありません。建物と利用者の部屋番号を登録すると自動で並びます。「部屋を足す・消す」でも足せます。表示しない設定の部屋は「表示する部屋を選ぶ」で戻せます。</div>')
+    + '<button type="button" class="ghst-s" onclick="ghstRoomsEdit()">' + (GHST_.rooms ? '✓ 直し終わる' : '部屋を足す・消す') + '</button> <button type="button" class="ghst-s" onclick="ghstRoomSetPage()">表示する部屋を選ぶ</button>'
     + (GHST_.rooms ? '<div class="ghst-add"><input id="ghst_rname" aria-label="足す部屋" placeholder="足す部屋（例：101）"><select id="ghst_rgroup" aria-label="建物">' + groups.map(function (g) { return '<option>' + h(g) + '</option>'; }).join('') + '</select><button type="button" onclick="ghstAddRoom()">＋ 足す</button></div>' : '')
     + (cur ? ghstRoomHtml_(cur) : (GHST_.list ? ghstListHtml_(GHST_.list) : ''))
     + '<div id="ghstBuy">' + ghstBuyHtml_() + '</div>'
@@ -10145,7 +10179,7 @@ function ghstGo() { ghNav('manual'); ghstShow(); window.scrollTo(0, 0); }
 (function () {
   if (typeof window.mnRender !== 'function' || window.mnRender.__ghst) return;
   var css = document.createElement('style');
-  css.textContent = '#ghstBox .ghst-lb.on{background:#4f46e5;border-color:#4f46e5;color:#fff}.ghst-y{font-size:12px;font-weight:600;color:#475569;white-space:nowrap}.ghst-sc{overflow-x:auto;margin-top:8px}.ghst-t{border-collapse:separate;border-spacing:0;width:auto;min-width:100%}.ghst-t th,.ghst-t td{border:0;border-bottom:1px solid #e2e8f0;padding:5px 6px;text-align:left;vertical-align:middle;background:#fff}.ghst-t tbody th,.ghst-t thead th:first-child{position:sticky;left:0;z-index:1;width:112px;min-width:112px;max-width:150px;font-size:13px;white-space:normal}.ghst-t td.no{color:#94a3b8;text-align:center}.ghst-c{display:flex;align-items:center;gap:5px;border-radius:8px;padding:2px}.ghst-c.low{background:#fef3c7}.ghst-c.low::before{content:"△";color:#b45309;font-weight:900}#ghstBox .ghst-c input{width:52px;height:42px;margin:0;padding:3px;text-align:center;font-size:16px;font-weight:800;box-sizing:border-box}#ghstBox h3{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 8px}#ghstBox h3 .gh-cnt{font-size:13px;font-weight:700;color:#64748b}#ghstTab.on{background:#b45309;border-color:#b45309}#ghstTab.on small{color:#fff}.ghst-g{margin:10px 0}.ghst-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.ghst-rc{display:inline-flex;align-items:center;gap:4px}'
+  css.textContent = '.ghst-set{display:flex;align-items:center;gap:10px;min-height:46px;padding:4px 10px;margin:6px 0;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#475569;cursor:pointer}.ghst-set.on{background:#fff;color:#1e293b;border-color:#4f46e5}.ghst-set input{width:22px;height:22px;margin:0;flex:0 0 auto}.ghst-sv{margin-left:auto;font-size:13px;font-weight:700}#ghstBox .ghst-pm{width:38px;height:42px;padding:0;border:2px solid #cbd5e1;background:#fff;color:#334155;border-radius:9px;font-size:18px;font-weight:900;flex:0 0 auto;touch-action:manipulation}#ghstBox .ghst-m{touch-action:manipulation}#ghstBox .ghst-lb.on{background:#4f46e5;border-color:#4f46e5;color:#fff}.ghst-y{font-size:12px;font-weight:600;color:#475569;white-space:nowrap}.ghst-sc{overflow-x:auto;margin-top:8px}.ghst-t{display:table;overflow:visible;border-collapse:separate;border-spacing:0;width:auto;min-width:100%}.ghst-t th,.ghst-t td{border:0;border-bottom:1px solid #e2e8f0;padding:5px 6px;text-align:left;vertical-align:middle;background:#fff}.ghst-t tbody th,.ghst-t thead th:first-child{position:sticky;left:0;z-index:1;width:112px;min-width:112px;max-width:150px;font-size:13px;white-space:normal}.ghst-t td.no{color:#94a3b8;text-align:center}.ghst-c{display:flex;align-items:center;gap:5px;border-radius:8px;padding:2px}.ghst-c.low{background:#fef3c7}.ghst-c::before{content:"△";color:#b45309;font-weight:900;visibility:hidden}.ghst-c.low::before{visibility:visible}#ghstBox .ghst-c input{width:48px;flex:0 0 auto;height:42px;margin:0;padding:3px;text-align:center;font-size:16px;font-weight:800;box-sizing:border-box}#ghstBox h3{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 8px}#ghstBox h3 .gh-cnt{font-size:13px;font-weight:700;color:#64748b}#ghstTab.on{background:#b45309;border-color:#b45309}#ghstTab.on small{color:#fff}.ghst-g{margin:10px 0}.ghst-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.ghst-rc{display:inline-flex;align-items:center;gap:4px}'
     + '#ghstBox button{width:auto;margin:0;cursor:pointer}#ghstBox .ghst-chip{border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:10px;padding:8px 12px;font-size:15px;font-weight:800;min-height:44px}.ghst-chip small{margin-left:6px;font-weight:600;font-size:12px}'
     + '#ghstBox .ghst-chip.ok{background:#dcfce7;border-color:#16a34a;color:#166534}#ghstBox .ghst-chip.on{outline:3px solid #4f46e5;outline-offset:1px}'
     + '#ghstBox .ghst-s{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}'
@@ -10158,6 +10192,16 @@ function ghstGo() { ghNav('manual'); ghstShow(); window.scrollTo(0, 0); }
     + '#ghstBox .ghst-told{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:700}#ghstBox .ghst-told.on{background:#dcfce7;border-color:#16a34a;color:#166534}'
     + '.ghst-add{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}#ghstBox .ghst-add input{flex:1;min-width:140px;width:auto;margin:0}#ghstBox .ghst-add select{width:auto;margin:0}';
   document.head.appendChild(css);
+  if (typeof window.ghSettingsMenu === 'function') {   // 設定の「記録と報告」に入れます
+    var sm = window.ghSettingsMenu;
+    window.ghSettingsMenu = function () {
+      var list = sm.apply(this, arguments), at = -1, all = ghstAll_(), off = all.length - ghstRooms_().length;
+      list.forEach(function (x, i) { if (x.g === '記録と報告') at = i; });
+      list.splice(at < 0 ? list.length : at + 1, 0, { g: at < 0 ? '備品' : '記録と報告', ic: '🧻', cls: 'r', t: '備品チェックの部屋', s: off ? '表示しない部屋：' + off : '確認しない部屋を隠す', go: 'ghstRoomSetPage()' });
+      return list;
+    };
+  }
+  if (typeof GH_SAFE_VIEWS !== 'undefined' && GH_SAFE_VIEWS.indexOf('ghstRoomSetPage') < 0) GH_SAFE_VIEWS.push('ghstRoomSetPage');
   var base = window.mnRender;
   var w = function () { var r = base.apply(this, arguments); try { ghstTab_(); } catch (e) { console.error(e); } return r; };
   w.__ghst = true; w.__ghWrapped = base.__ghWrapped;
