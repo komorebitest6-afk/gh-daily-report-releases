@@ -1,8 +1,8 @@
 {
- "version": "3.19.8",
+ "version": "3.19.9",
  "electron": "45.6.1",
- "asar": "app/app-3.19.8.asar",
- "asarSha256": "858b5510dd477ff6048c57aba6f66e957c8bab801b87f9ec531bd83ad63fac05",
- "notes": "お食事の申込のログイン画面をロゴとID・パスワードだけに",
+ "asar": "app/app-3.19.9.asar",
+ "asarSha256": "fe4b668186fea760341e226868149d964daed9fccaa542a2b160b26724a5bbf6",
+ "notes": "日記・相談・連絡から「この日の日報を書く」",
  "date": "2026-12-27"
 }

@@ -9985,7 +9985,8 @@ async function ghResNotesPage() {
       + (n.reply ? '<div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:8px 10px;white-space:pre-wrap"><b>返事</b>（' + h(ghNoteJst_(n.replyAt)) + (n.replyBy ? '・' + h(n.replyBy) : '') + '）\n' + h(n.reply) + '</div>' : '')
       + '<div style="margin-top:8px">' + (n.readAt ? '' : '<button style="width:auto" onclick="ghNoteMark(\'' + key + '\')">✔ 読んだ</button> ')
       + '<button style="width:auto" onclick="var b=document.getElementById(\'ghnr_' + h(n.id) + '\');b.style.display=b.style.display===\'none\'?\'block\':\'none\'">' + (n.reply ? '返事を直す' : '返事を書く') + '</button>'
-      + (n.kind === 'diary' && typeof recordPage === 'function' ? ' <button style="width:auto" onclick="ghNoteCopy(\'' + key + '\')">📋 文をコピー（記録に貼る用）</button>' : '') + '</div>'
+      + (typeof recordPage === 'function' && R(rid) ? ' <button class="primary" style="width:auto" onclick="ghNoteToReport(\'' + key + '\')">📝 この日の日報を書く</button>' : '')
+      + (n.kind === 'diary' ? ' <button style="width:auto" onclick="ghNoteCopy(\'' + key + '\')">📋 文をコピー</button>' : '') + '</div>'
       + '<div id="ghnr_' + h(n.id) + '" style="display:none;margin-top:8px"><textarea id="ghnrt_' + h(n.id) + '" rows="3" maxlength="1000" placeholder="利用者さんへの返事">' + h(n.reply || '') + '</textarea>'
       + '<button class="primary" style="width:auto" onclick="ghNoteReply(\'' + key + '\')">返事を送る</button></div></div>';
   }).join('') : '<div class="card muted">まだありません。</div>';
@@ -10006,6 +10007,45 @@ async function ghNoteReply(doc, id) {
 }
 async function ghNoteCopy(doc, id) {
   try { var all = await ghNotesAll_(), n = all.find(function (x) { return x.doc === doc && x.id === id; }); if (!n) return; await navigator.clipboard.writeText(n.text); alert('コピーしました。記録の画面に貼り付けられます。'); } catch (e) { alert('コピーできませんでした'); }
+}
+// 「この日の日報を書く」：その利用者さんの記録の画面を、その日の日付で開きます。
+// 上に利用者さんが書いた文を出し、「日中」「夜間」「備考」に入れるボタンを付けます（入れると自動で保存・日報に反映）。
+var GH_NOTE_OPEN = null;
+async function ghNoteToReport(doc, id) {
+  var all = await ghNotesAll_(), n = all.find(function (x) { return x.doc === doc && x.id === id; });
+  if (!n) return alert('見つかりませんでした');
+  var rid = n.rid || doc.split('__')[0];
+  if (!R(rid)) return alert('この利用者さんは、記録の利用者に登録されていません');
+  var day = (n.kind === 'diary' && n.date) ? n.date : ghNoteJst_(n.at).slice(0, 10);
+  GH_NOTE_OPEN = { doc: doc, id: id, text: n.text, kind: n.kind, day: day, at: n.at, read: !!n.readAt };
+  currentDate = day;
+  recordPage(rid);
+  ghNoteRefCard_(rid);
+  if (!n.readAt) { try { await ghNoteSave_(doc, { id: id, readAt: new Date().toISOString(), readBy: ghNoteWho_() }); } catch (e) {} }
+}
+function ghNoteRefCard_(rid) {
+  var o = GH_NOTE_OPEN, a = document.getElementById('app');
+  if (!o || !a || document.getElementById('ghNoteRef')) return;
+  var first = a.querySelector('.card');
+  var html = '<div class="card" id="ghNoteRef" style="border-left:5px solid #2563eb;background:#f8fbff">'
+    + '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>' + (GH_NOTE_KIND[o.kind] || '') + '　利用者さんが書いたこと（' + h(ghNoteMD_(o.day)) + '）</b>'
+    + '<button style="width:auto;padding:4px 10px" onclick="GH_NOTE_OPEN=null;ghResNotesPage()">← 日記・相談・連絡に戻る</button></div>'
+    + '<div style="white-space:pre-wrap;margin:8px 0;font-size:16px">' + h(o.text) + '</div>'
+    + '<div class="muted tiny" style="margin-bottom:6px">下の記録の欄に入れます（入れたあとで、書きかえてください）。</div>'
+    + '<button style="width:auto" onclick="ghNoteInsert(\'rec_day\',\'' + h(rid) + '\')">日中に入れる</button> '
+    + '<button style="width:auto" onclick="ghNoteInsert(\'rec_night\',\'' + h(rid) + '\')">夜間に入れる</button> '
+    + '<button style="width:auto" onclick="ghNoteInsert(\'rec_memo\',\'' + h(rid) + '\')">備考に入れる</button></div>';
+  if (first && first.nextSibling) first.insertAdjacentHTML('afterend', html); else a.insertAdjacentHTML('afterbegin', html);
+}
+function ghNoteInsert(fid, rid) {
+  var o = GH_NOTE_OPEN, el = document.getElementById(fid);
+  if (!o || !el) return;
+  var add = o.text;
+  if (String(el.value || '').indexOf(o.text) >= 0) return alert('もう入っています');
+  el.value = (String(el.value || '').trim() ? String(el.value).replace(/\s+$/, '') + '\n' : '') + add;
+  try { saveRecordText(rid); } catch (e) { el.dispatchEvent(new Event('input')); }
+  el.focus(); el.scrollIntoView({ block: 'center' });
+  if (typeof toast === 'function') toast('入れました（自動で保存しました）');
 }
 // 食事の画面のいちばん上と、トップページに「未読 ○件」を出します
 function ghNotesBanner_(n) {
