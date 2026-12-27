@@ -1,8 +1,8 @@
 {
- "version": "3.19.5",
+ "version": "3.19.6",
  "electron": "45.6.1",
- "asar": "app/app-3.19.5.asar",
- "asarSha256": "003e5d467f6f6b21d753a4812ee1a204d4d487b3c2b5f85bc209142da29e1bf2",
- "notes": "備品管理：保管場所の欄と写真を追加",
+ "asar": "app/app-3.19.6.asar",
+ "asarSha256": "8516d77fdae578645be2a22f4b76fe9883885dd6a097e01f92ec2289d6c825d0",
+ "notes": "食事申込：管理者があとから「お渡しする紙」を見られるように",
  "date": "2026-12-27"
 }

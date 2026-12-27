@@ -9459,7 +9459,7 @@ async function ghMealAccountsPage() {
   var rows = ghMealResidents_().map(function (r) {
     var a = list.find(function (m) { return m.rid === r.id; });
     return '<div class="list"><b>' + h(r.name) + '</b><br>'
-      + (a ? '<span class="muted">ログインID：</span><b style="font-size:18px;letter-spacing:.04em">' + h(a.loginId) + '</b> <button class="red" style="width:auto;padding:4px 10px;margin-left:8px" onclick="ghMealAccountStop(\'' + h(a.uid) + '\',\'' + h(r.name) + '\')">止める</button>'
+      + (a ? '<span class="muted">ログインID：</span><b style="font-size:18px;letter-spacing:.04em">' + h(a.loginId) + '</b> <button class="red" style="width:auto;padding:4px 10px;margin-left:8px" onclick="ghMealAccountStop(\'' + h(a.uid) + '\',\'' + h(r.name) + '\')">止める</button>' + ghMealPwCell_(r, a)
         : '<span class="muted">まだありません</span> <input id="ghmpw_' + h(r.id) + '" placeholder="パスワード（6文字以上）" autocomplete="off" style="max-width:220px;display:inline-block"> <button style="width:auto" onclick="ghMealAccountMake(\'' + h(r.id) + '\')">作る</button>')
       + '</div>';
   }).join('');
@@ -9472,6 +9472,7 @@ async function ghMealAccountMake(rid) {
   var msg = document.getElementById('ghmMsg'); msg.textContent = '作っています…';
   try {
     var res = await GHBoot.Cloud.addResident({ rid: rid, name: r ? r.name : '', password: pw });
+    ghMealPwKeep_(rid, res.loginId, pw);
     await ghMealAccountsPage();
     ghMealSlip_(r ? r.name : '', res.loginId, pw);
   } catch (e) { msg.textContent = '作れませんでした：' + (e.message || e); }
@@ -9480,10 +9481,38 @@ async function ghMealAccountStop(uid, name) {
   if (!confirm(name + ' 様のログインを止めます。\n止めると、そのログインIDではお食事の申込ができなくなります。よろしいですか？')) return;
   try { await GHBoot.Cloud.removeResident(uid); ghMealAccountsPage(); } catch (e) { alert('止められませんでした：' + (e.message || e)); }
 }
+/* ===== 利用者さんのパスワードの控え（管理者だけが見られます） =====
+   db.mealPw[利用者ID] = { loginId, pw, at }。記録と同じく事業所パスワードで暗号化してクラウドに置きます。
+   ログインを止めて作り直すとログインIDが変わるので、ログインIDが同じときだけ使います。 */
+function ghMealIsAdmin_() { return (typeof ghIsAdmin === 'function') ? ghIsAdmin() : true; }
+function ghMealPwKeep_(rid, loginId, pw) {
+  try { if (!db.mealPw || typeof db.mealPw !== 'object') db.mealPw = {}; db.mealPw[rid] = { loginId: String(loginId || ''), pw: String(pw || ''), at: new Date().toISOString() }; if (typeof save === 'function') save(); } catch (e) { console.error(e); }
+}
+function ghMealPwGet_(rid, loginId) { var x = (db.mealPw || {})[rid]; return (x && x.loginId === loginId && x.pw) ? x : null; }
+function ghMealPwCell_(r, a) {
+  if (!ghMealIsAdmin_()) return '';
+  if (ghMealPwGet_(r.id, a.loginId)) return ' <button style="width:auto;padding:4px 10px;margin-left:4px" onclick="ghMealSlipShow(\'' + h(r.id) + '\')">お渡しする紙</button>';
+  return '<div class="muted" style="margin-top:4px">パスワードの控えがありません（この機能より前に作ったログインです）。分かっていれば入れておくと、あとから紙を見られます：'
+    + ' <input id="ghmkeep_' + h(r.id) + '" placeholder="今のパスワード" autocomplete="off" style="max-width:180px;display:inline-block"> <button style="width:auto;padding:4px 10px" onclick="ghMealPwKeepFromInput(\'' + h(r.id) + '\',\'' + h(a.loginId) + '\')">控えを入れる</button></div>';
+}
+function ghMealPwKeepFromInput(rid, loginId) {
+  if (!ghMealIsAdmin_()) return alert('管理者だけができます');
+  var pw = String((document.getElementById('ghmkeep_' + rid) || {}).value || '').trim();
+  if (pw.length < 6) return alert('パスワードは6文字以上です');
+  ghMealPwKeep_(rid, loginId, pw); ghMealAccountsPage();
+}
+async function ghMealSlipShow(rid) {
+  if (!ghMealIsAdmin_()) return alert('お渡しする紙を見られるのは管理者だけです');
+  var r = R(rid), list = [];
+  try { list = (await GHBoot.Cloud.listMembers()).filter(function (m) { return m.role === 'resident' && m.rid === rid; }); } catch (e) {}
+  var a = list[0], x = a && ghMealPwGet_(rid, a.loginId);
+  if (!x) return alert('パスワードの控えがありません');
+  await ghMealAccountsPage(); ghMealSlip_(r ? r.name : '', x.loginId, x.pw); window.scrollTo(0, 0);
+}
 /** 利用者さんにお渡しする紙（ログインIDとパスワード） */
 function ghMealSlip_(name, loginId, pw) {
-  var html = '<div class="card ghm-slip"><h2>お渡しする紙</h2><div class="notice">次の内容を利用者さんにお渡しください。パスワードはこの画面を閉じると、もう表示できません。</div>'
-    + '<div class="ghm-paper"><div style="font-size:20px;font-weight:800">' + h(name) + ' 様　お食事の申込</div>'
+  var html = '<div class="card ghm-slip"><h2>お渡しする紙</h2><div class="notice">次の内容を利用者さんにお渡しください。パスワードは、あとから管理者が「🔑 利用者さんのログイン」の「お渡しする紙」で見られます。</div>'
+    + '<div class="ghm-paper"><div style="font-size:20px;font-weight:800">' + h(String(name || '').replace(/\s*様\s*$/, '')) + ' 様　お食事の申込</div>'
     + '<p>スマホで次のページを開き、次の2つを入れてください。ホーム画面に追加しておくと、次から1回で開けます。</p><div style="word-break:break-all">https://komorebitest6-afk.github.io/gh-daily-report-releases/m/shokuji.html</div>'
     + '<div>ログインID：<b style="font-size:24px;letter-spacing:.06em">' + h(loginId) + '</b></div><div>パスワード：<b style="font-size:24px;letter-spacing:.06em">' + h(pw) + '</b></div>'
     + '<p class="tiny">' + h(typeof ghMealS_ === 'function' ? GHMealRules.shortText(ghMealS_()) : '') + '</p></div>'
