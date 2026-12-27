@@ -1,8 +1,8 @@
 {
- "version": "3.19.6",
+ "version": "3.19.7",
  "electron": "45.6.1",
- "asar": "app/app-3.19.6.asar",
- "asarSha256": "8516d77fdae578645be2a22f4b76fe9883885dd6a097e01f92ec2289d6c825d0",
- "notes": "食事申込：管理者があとから「お渡しする紙」を見られるように",
+ "asar": "app/app-3.19.7.asar",
+ "asarSha256": "dcb004d0ecbfe1fe5c2b6f55ca5ab31998d7011c9b741309ed8b6b84486808e7",
+ "notes": "利用者さんのページに「日記・相談・連絡」を追加",
  "date": "2026-12-27"
 }

@@ -338,5 +338,92 @@ function expired(){
   }
 })();
 </script>
+<script>// ===== 利用者さんの画面に「日記・相談・連絡」を足します =====
+// 保存先は食事と同じ「<利用者ID>__<年月>」のかたまりの notes（食事用の鍵で暗号化）。本人と職員だけが読めます。
+(function () {
+  var P = parent, C = P.GHBoot && P.GHBoot.Cloud, HOST = P.GHMealHost;
+  if (!C || !HOST) return;
+  var KIND = { diary: '📔 日記', consult: '💬 相談', contact: '📣 連絡' };
+  var HINT = { diary: 'きょう、どんな一日でしたか？', consult: 'ホームに相談したいことを書いてください。', contact: 'ホームに伝えたいことを書いてください（例：○日は帰りが遅くなります）。' };
+  var S = { kind: 'diary', notes: [] };
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function jst(d) { return new Date((d ? new Date(d) : new Date()).getTime() + 9 * 3600000).toISOString(); }
+  function today() { return jst().slice(0, 10); }
+  function ymAdd(ym, n) { var y = +ym.slice(0, 4), m = +ym.slice(5, 7) + n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return y + '-' + ('0' + m).slice(-2); }
+  function md(s) { var w = ['日', '月', '火', '水', '木', '金', '土'][new Date(s.slice(0, 10) + 'T00:00:00').getDay()]; return Number(s.slice(5, 7)) + '月' + Number(s.slice(8, 10)) + '日(' + w + ')'; }
+  function toastN(m) { if (typeof toast === 'function') toast(m); else alert(m); }
+
+  var css = document.createElement('style');
+  css.textContent = '.ghn-tabs{display:flex;gap:6px;margin:0 0 12px}.ghn-tabs button{flex:1;padding:12px 6px;background:#fff;border:1px solid var(--line);font-weight:700;font-size:15px}.ghn-tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}'
+    + '.ghn-kinds{display:flex;gap:6px;margin-bottom:10px}.ghn-kinds button{flex:1;padding:10px 4px;background:#fff;border:1px solid var(--line);font-size:15px}.ghn-kinds button.on{background:#e8f0fb;border-color:var(--accent);color:var(--accent);font-weight:700}'
+    + '.ghn-ta{width:100%;min-height:140px;padding:12px;font:inherit;border:1px solid var(--line);border-radius:10px}.ghn-item{border-top:1px solid var(--line);padding:10px 0}.ghn-item .k{font-weight:700}.ghn-item .t{white-space:pre-wrap;margin:4px 0}'
+    + '.ghn-rep{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:8px 10px;margin-top:6px;white-space:pre-wrap}.ghn-date{width:auto;padding:8px;font-size:16px}';
+  document.head.appendChild(css);
+
+  var view = document.createElement('div'); view.id = 'notesView'; view.className = 'hide';
+  view.innerHTML = '<div class="card"><h1 style="margin-bottom:10px">ホームへ書く</h1>'
+    + '<div class="ghn-kinds">' + Object.keys(KIND).map(function (k) { return '<button data-k="' + k + '">' + KIND[k] + '</button>'; }).join('') + '</div>'
+    + '<div id="ghnDateRow" style="margin-bottom:8px">日付：<input type="date" id="ghnDate" class="ghn-date"></div>'
+    + '<textarea id="ghnText" class="ghn-ta" maxlength="1000"></textarea>'
+    + '<button class="primary" id="ghnSend">ホームに送る</button>'
+    + '<p class="muted" style="margin:10px 0 0">書いたことは、ホームの職員だけが読みます。急ぐときや、具合が悪いときは、直接ホームに電話してください。</p></div>'
+    + '<div class="card"><h1 style="margin-bottom:6px">これまでに書いたこと</h1><div id="ghnList" class="muted">読み込んでいます…</div></div>';
+  var wrap = document.querySelector('#planView'); if (!wrap) return;
+  wrap.parentNode.insertBefore(view, wrap.nextSibling);
+  var tabs = document.createElement('div'); tabs.className = 'ghn-tabs';
+  tabs.innerHTML = '<button data-t="meal" class="on">🍚 お食事</button><button data-t="notes">📝 日記・相談・連絡</button>';
+  var bar = wrap.querySelector('.bar'); bar.parentNode.insertBefore(tabs, bar.nextSibling);
+  function show(t) {
+    tabs.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-t') === t); });
+    Array.prototype.forEach.call(wrap.children, function (el) { if (el !== bar && el !== tabs && el !== view) el.style.display = t === 'meal' ? '' : 'none'; });
+    view.classList.toggle('hide', t !== 'notes');
+    if (t === 'notes') { wrap.appendChild(view); load(); }
+  }
+  tabs.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) show(b.getAttribute('data-t')); });
+  view.querySelector('.ghn-kinds').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) setKind(b.getAttribute('data-k')); });
+  function setKind(k) {
+    S.kind = k; view.querySelectorAll('.ghn-kinds button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-k') === k); });
+    $('ghnDateRow').style.display = k === 'diary' ? '' : 'none'; $('ghnText').placeholder = HINT[k];
+  }
+  setKind('diary'); $('ghnDate').value = today(); $('ghnDate').max = today();
+
+  async function load() {
+    var me = HOST.me(); if (!me) return;
+    var ym = today().slice(0, 7), ids = [ym, ymAdd(ym, -1), ymAdd(ym, -2)].map(function (m) { return me.rid + '__' + m; });
+    try {
+      var docs = await C.mealLoad(ids), out = [];
+      ids.forEach(function (id) { ((docs[id] || {}).notes || []).forEach(function (n) { if (!n.deleted) out.push(n); }); });
+      S.notes = out.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+      draw();
+    } catch (e) { $('ghnList').textContent = '読み込めませんでした：' + (e.message || e); }
+  }
+  function draw() {
+    $('ghnList').className = '';
+    if (!S.notes.length) { $('ghnList').innerHTML = 'まだありません。'; return; }
+    $('ghnList').innerHTML = S.notes.map(function (n) {
+      var t = jst(n.at);
+      return '<div class="ghn-item"><span class="k">' + (KIND[n.kind] || '') + '</span>' + (n.kind === 'diary' && n.date ? '　' + esc(md(n.date)) + 'のこと' : '')
+        + '<div class="muted">' + esc(md(t) + ' ' + t.slice(11, 16)) + ' に送りました' + (n.readAt ? '・ホームが読みました' : '') + '</div>'
+        + '<div class="t">' + esc(n.text) + '</div>'
+        + (n.reply ? '<div class="ghn-rep"><b>ホームから：</b>\n' + esc(n.reply) + '</div>' : '') + '</div>';
+    }).join('');
+  }
+  $('ghnSend').onclick = async function () {
+    var text = String($('ghnText').value || '').trim(), me = HOST.me();
+    if (!text) return toastN('書いてから送ってください。');
+    if (!me) return toastN('もう一度ログインしてください。');
+    var at = new Date().toISOString(), date = S.kind === 'diary' ? ($('ghnDate').value || today()) : '';
+    var id = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    var note = { id: id, at: at, kind: S.kind, date: date, text: text.slice(0, 1000), rid: me.rid, name: me.name || '' };
+    var doc = me.rid + '__' + jst(at).slice(0, 7), parts = {}; parts[doc] = { plan: {}, log: [], notes: [note] };
+    var b = $('ghnSend'); b.disabled = true; b.textContent = '送っています…';
+    try { await C.mealSave(parts); $('ghnText').value = ''; toastN('ホームに送りました。'); await load(); }
+    catch (e) { toastN('送れませんでした：' + (e.message || e)); }
+    b.disabled = false; b.textContent = 'ホームに送る';
+  };
+})();
+
+</script>
 </body>
 </html>
