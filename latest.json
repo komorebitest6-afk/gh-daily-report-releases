@@ -1,8 +1,8 @@
 {
- "version": "3.19.9",
+ "version": "3.19.10",
  "electron": "45.6.1",
- "asar": "app/app-3.19.9.asar",
- "asarSha256": "fe4b668186fea760341e226868149d964daed9fccaa542a2b160b26724a5bbf6",
- "notes": "日記・相談・連絡から「この日の日報を書く」",
+ "asar": "app/app-3.19.10.asar",
+ "asarSha256": "1c1daf9221584feaec6be0db34aed163be30c3fbf04e099b9cc28d47ca6603cd",
+ "notes": "記録の検索で同じ内容が重ならないように",
  "date": "2026-12-27"
 }

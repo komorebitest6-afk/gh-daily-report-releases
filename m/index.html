@@ -6622,10 +6622,32 @@ function ghsFind_(terms, o) {
       var text = String(map[key] || ''); if (text && test(text)) hits.push({ date: p.date, rid: p.rid, kind: kind, text: text, open: { page: flag === 'hand' ? 'handover' : 'record' } });
     });
   };
+  // 利用者ごとの日報は記録から作るので、同じ日・同じ人の「記録」が見つかっていれば出しません（重ならないように）
+  var recHit = {}; hits.forEach(function (x) { if (x.kind === '記録') recHit[x.date + '_' + x.rid] = 1; });
+  var nRep = hits.length;
   byKey(db.residentReports, '利用者ごとの日報', 'rep');
+  hits = hits.filter(function (x, i) { return i < nRep || !recHit[x.date + '_' + x.rid]; });
   byKey(db.handovers, '申し送り', 'hand');
   if (o.kinds.day && !o.rid) Object.keys(db.reports || {}).forEach(function (d) {
-    if (!inRange(d)) return; var text = String(db.reports[d] || ''); if (text && test(text)) hits.push({ date: d, rid: '', kind: '全体の日報', text: text });
+    if (!inRange(d)) return; var text = String(db.reports[d] || ''); if (!text || !test(text)) return;
+    // 全体の日報は利用者ごとの「■名前」の段に分けて、その人の記録・日報がもう見つかっている段は省きます
+    var hitRid = {}; hits.forEach(function (x) { if (x.date === d && x.rid) hitRid[x.rid] = 1; });
+    var nm = function (s) { return ghsNorm_(s).replace(/[\s　]/g, '').replace(/様$/, ''); };
+    var ridOf = {}; (db.residents || []).forEach(function (r) { ridOf[nm(r.name)] = r.id; });
+    var secs = [], cur = [];
+    text.split('\n').forEach(function (line) { if (/^■/.test(line) && cur.length) { secs.push(cur.join('\n')); cur = []; } cur.push(line); });
+    if (cur.length) secs.push(cur.join('\n'));
+    var keep = secs.filter(function (sec) {
+      if (!test(sec)) return false;
+      var m = sec.match(/^■([^\n]+)/), rid = m ? ridOf[nm(m[1])] : '';
+      return !(rid && hitRid[rid]);
+    });
+    if (!keep.length) {
+      // 言葉が段をまたいでいるときは、ほかで見つかっていなければ全体を出します
+      if (secs.some(function (sec) { return test(sec); }) || Object.keys(hitRid).length) return;
+      keep = [text];
+    }
+    hits.push({ date: d, rid: '', kind: '全体の日報', text: keep.join('\n\n') });
   });
   if (o.kinds.inc) (db.incidents || []).forEach(function (x) {
     var d = String(x.date || ''); if (!d || !inRange(d) || !okRid(x.residentId || '')) return;
