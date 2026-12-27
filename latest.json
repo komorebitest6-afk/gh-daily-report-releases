@@ -1,8 +1,8 @@
 {
- "version": "3.19.4",
+ "version": "3.19.5",
  "electron": "45.6.1",
- "asar": "app/app-3.19.4.asar",
- "asarSha256": "6af520d65d8e62bb958b5fee366c262acd093cff8bea1bcd1b137de09236c60e",
- "notes": "週間タイムラインに外泊・入院を表示",
- "date": "2026-12-26"
+ "asar": "app/app-3.19.5.asar",
+ "asarSha256": "003e5d467f6f6b21d753a4812ee1a204d4d487b3c2b5f85bc209142da29e1bf2",
+ "notes": "備品管理：保管場所の欄と写真を追加",
+ "date": "2026-12-27"
 }

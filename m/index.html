@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="GH DAILY REPORT">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="boot.css">
   <meta name="theme-color" content="#151b2b">
-  <title>GH DAILY REPORT v3.19.3</title>
+  <title>GH DAILY REPORT v3.19.5</title>
   <style>
 :root{
   --bg:#eef1f6; --surface:#fff; --surface-2:#f6f7fb;
@@ -285,7 +285,7 @@ th:last-child,td:last-child{border-right:0}
         <button data-nav="settings" onclick="ghNav('settings')"><i>⚙️</i>設定</button>
         <button class="gh-nav-out" onclick="ghLogout()"><i>🚪</i>ログアウト</button>
       </nav>
-      <div class="gh-foot">GH DAILY REPORT v3.19.3<br><span data-gh-fac=""></span></div>
+      <div class="gh-foot">GH DAILY REPORT v3.19.5<br><span data-gh-fac=""></span></div>
     </aside>
 
     <div class="gh-main">
@@ -1595,6 +1595,22 @@ function ttCommit() {
   currentDate = list[0].date;
   TT.rows = []; TT.text = '';
   saveChangedSchedules(ids, list.length + '件の予定を登録しました');
+}
+</script>
+
+<style>
+.gh-away-event{cursor:default;font-weight:700}
+.gh-away-event.out{background:#fff7ed!important;border-color:#fdba74!important;color:#9a3412}
+.gh-away-event.hosp{background:#fef2f2!important;border-color:#fca5a5!important;color:#991b1b}
+</style>
+<script>
+/* ===== 週間タイムラインに外泊・入院を出します（その日の記録の「外泊」「入院」から） ===== */
+function ghAwayTagHtml_(rid,day){
+  var it=(((db.records||{})[day+'_'+rid]||{}).items)||{};
+  var out=[];
+  if(String(it['入院']||'')==='入院')out.push('<div class="gh-week-event gh-away-event hosp" title="この日の記録で「入院」になっています">🏥 入院</div>');
+  if(String(it['外泊']||'')==='外泊')out.push('<div class="gh-week-event gh-away-event out" title="この日の記録で「外泊」になっています">🏠 外泊</div>');
+  return out.join('');
 }
 </script>
 
@@ -5553,7 +5569,7 @@ async function ghMigrateUnlock() {
 function ghMigrateCount_(d) {
   var g = (d.ghai && d.ghai.db) || {}, recs = Object.keys(g.records || {}).length, res = (g.residents || []).filter(function (r) { return r && !r.deleted; }).length;
   var o = d.office || {}, sh = d.shift || [], users = sh.filter(function (r) { return r.type === 'user'; }).length;
-  return { res: res, recs: recs, sched: (g.schedules || []).length, photos: Object.keys((d.ghai && d.ghai.photos) || {}).length,
+  return { res: res, recs: recs, sched: (g.schedules || []).length, photos: Object.keys((d.ghai && d.ghai.photos) || {}).filter(function (k) { return k.indexOf("stk") !== 0; }).length,
     office: Object.keys(o).filter(function (k) { return k !== 'updatedAt'; }).length, docs: Object.keys(o.documents || {}).length, meal: Object.keys(o.mealPlan || {}).length,
     shift: sh.length, users: users };
 }
@@ -9903,6 +9919,7 @@ async function ghMealSettingsSave() {
    ・建物ごとの一覧（品目×部屋）でも書けます。数の隣に、昨日の時点の数を出します
    ・1個より少なくなった品目には △ が付き、「買う物」とトップページに出ます。買う前に利用者へ告知したことも残します
    ・品目は部屋ごとに足したり消したりできます。部屋も足したり消したりできます
+   ・品目ごとに、保管場所の文字と写真を残せます（日付が変わっても同じ内容を出します）
    ・確認しない部屋は、設定の「備品チェックの部屋」で表示しないようにできます（数や品目は残ります）
    ・部屋は、登録してある建物と利用者の部屋番号から自動で並びます（事業所ごとの部屋はここに書きません）
      建物の名前に Ⅰ・Ⅱ などが入っているときは「Ⅱ101」のように付けます
@@ -10056,9 +10073,9 @@ function ghstAddItem(preset) {
 function ghstDelItem(k) {
   var r = ghstRoom_(GHST_.room); if (!r) return;
   var it = r.items.filter(function (x) { return x.id === k; })[0]; if (!it) return;
-  if (!confirm(r.name + ' の「' + it.name + '」を消しますか？\nほかの部屋の品目は変わりません。')) return;
+  if (!confirm(r.name + ' の「' + it.name + '」を消しますか？\n' + (it.place || it.photo ? '保管場所と写真も消えます。\n' : '') + 'ほかの部屋の品目は変わりません。')) return;
   r = JSON.parse(JSON.stringify(r)); r.items = r.items.filter(function (x) { return x.id !== k; });
-  ghstSaveRoom_(r); ghstDraw();
+  ghstSaveRoom_(r); if (it.photo) ghstPhotoDrop_(it.photo); ghstDraw();
 }
 function ghstAddRoom() {
   var name = ghstClean_((document.getElementById('ghst_rname') || {}).value), group = (document.getElementById('ghst_rgroup') || {}).value || 'その他';
@@ -10101,6 +10118,90 @@ function ghstRoomSet(i, on) {
   ghstSaveRoom_(r); var y = window.scrollY; ghstRoomSetPage(); window.scrollTo(0, y);
 }
 
+/* ----- 保管場所：部屋の品目ごとに、場所の文字と写真を1枚残します。日付に関係なく、ずっと同じ内容を出します。
+   文字は db.stockRooms の品目（place）、写真は顔写真と同じ「写真だけの保存先」に置き、品目には写真の番号（photo）だけ残します。 ----- */
+GHST_.ph = {};
+function ghstAt_(ri) { return ri === undefined || ri < 0 ? ghstRoom_(GHST_.room) : ghstRooms_()[ri]; }
+function ghstItem_(rid, k) { var r = ghstRoom_(rid); return r ? r.items.filter(function (x) { return x.id === k; })[0] || null : null; }
+/** 品目の保管場所を書きかえます。o：{ place, photo } のうち、変える物だけ */
+function ghstPlaceSet_(rid, k, o) {
+  var r = ghstRoom_(rid); if (!r) return false;
+  r = JSON.parse(JSON.stringify(r)); var it = r.items.filter(function (x) { return x.id === k; })[0]; if (!it) return false;
+  Object.keys(o).forEach(function (n) { if (o[n]) it[n] = o[n]; else delete it[n]; });
+  ghstSaveRoom_(r); return true;
+}
+function ghstPlaceIn(k, el) { ghstPlaceSet_(GHST_.room, k, { place: String(el.value || '').trim() }); }
+/** 部屋の画面で、品目の下に出す欄 */
+function ghstPlaceRow_(it) {
+  return '<div class="ghst-pr"><label>保管場所<input class="ghst-pi" maxlength="100" aria-label="' + h(it.name) + 'の保管場所" placeholder="例：洗面台の下" value="' + h(it.place || '') + '" onchange="ghstPlaceIn(\'' + it.id + '\',this)"></label>'
+    + '<button type="button" class="ghst-s' + (it.photo ? ' ghst-has' : '') + '" aria-label="' + h(it.name) + 'の保管場所の写真" onclick="ghstPlaceOpen(\'' + it.id + '\')">' + (it.photo ? '写真を見る' : '写真を付ける') + '</button></div>';
+}
+/** 一覧のマスに出す保管場所 */
+function ghstPlaceCell_(c, it) {
+  return '<button type="button" class="ghst-pc' + (it.place || it.photo ? ' has' : '') + '" aria-label="' + h(c.r.name + ' ' + it.name) + 'の保管場所" onclick="ghstPlaceOpen(\'' + it.id + '\',' + c.i + ')">' + (it.place ? h(it.place) : it.photo ? '保管場所' : '＋ 保管場所') + (it.photo ? '<b>写真を見る</b>' : '') + '</button>';
+}
+function ghstPlaceOpen(k, ri) {
+  var r = ghstAt_(ri), it = r && ghstItem_(r.id, k); if (!it) return;
+  GHST_.dlg = { rid: r.id, k: k, busy: '' }; GHST_.back = document.activeElement;
+  var d = document.getElementById('ghstDlg'); if (d) d.remove();
+  d = document.createElement('div'); d.id = 'ghstDlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', '保管場所');
+  d.innerHTML = '<div class="ghst-db"><h3>' + h(r.name) + '　' + h(it.name) + '</h3><label>保管場所<input id="ghst_dp" maxlength="100" placeholder="例：洗面台の下" value="' + h(it.place || '') + '" onchange="ghstPlaceDlg(this)"></label><div id="ghstDph"></div><button type="button" id="ghst_dx" onclick="ghstPlaceClose()">閉じる</button></div>';
+  d.onclick = function (e) { if (e.target === d) ghstPlaceClose(); };
+  d.onkeydown = function (e) { if (e.key === 'Escape') ghstPlaceClose(); };
+  document.body.appendChild(d); ghstPhotoDraw_(); document.getElementById('ghst_dx').focus();
+}
+function ghstPlaceDlg(el) { var g = GHST_.dlg; if (g) ghstPlaceSet_(g.rid, g.k, { place: String(el.value || '').trim() }); }
+function ghstPlaceClose() {
+  var d = document.getElementById('ghstDlg'), el = document.getElementById('ghst_dp'), g = GHST_.dlg, it = g && ghstItem_(g.rid, g.k);
+  if (el && it && String(el.value || '').trim() !== (it.place || '')) ghstPlaceDlg(el);
+  if (d) d.remove(); GHST_.dlg = null; ghstDraw();
+}
+function ghstPhotoDraw_(msg) {
+  var box = document.getElementById('ghstDph'), g = GHST_.dlg; if (!box || !g) return;
+  var it = ghstItem_(g.rid, g.k), id = it && it.photo, has = id && GHST_.ph[id];
+  var pick = function (t, cam) { return '<label class="ghst-file">' + t + '<input type="file" accept="image/*"' + (cam ? ' capture="environment"' : '') + ' onchange="ghstPhotoPick(this)"></label>'; };
+  var btns = pick('カメラで撮る', true) + pick(id ? '別の写真を選ぶ' : '写真を選ぶ') + (id ? '<button type="button" class="ghst-del" onclick="ghstPhotoDel()">写真を消す</button>' : '');
+  var note = msg || g.busy || (id && !has ? '写真を読み込んでいます…' : id ? '' : 'まだ写真がありません。');
+  box.innerHTML = (has ? '<img alt="保管場所の写真" src="' + h(has) + '">' : '') + (note ? '<div class="ghst-pn" role="status">' + h(note) + '</div>' : '') + (g.busy ? '' : '<div class="ghst-pb">' + btns + '</div>');
+  if (id && !has && !msg && !g.busy) ghstPhotoLoad_(id);
+}
+function ghstRun_(ok, ng) { return google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) { console.error(e); ng(String((e && e.message) || e)); }); }
+function ghstPhotoLoad_(id) {
+  var mine = function () { var g = GHST_.dlg, it = g && ghstItem_(g.rid, g.k); return it && it.photo === id && !g.busy; };
+  ghstRun_(function (d) {
+    if (/^data:image\//.test(d || '')) GHST_.ph[id] = d;
+    if (mine()) ghstPhotoDraw_(GHST_.ph[id] ? '' : '写真が見つかりませんでした。もう一度、写真を付けてください。');
+  }, function (m) { if (mine()) ghstPhotoDraw_('写真を読み込めませんでした。電波を確かめて、開き直してください。'); }).loadPhoto(id);
+}
+/** 写真を小さくしてから保存します（長いほうを900に）。 */
+function ghstPhotoPick(input) {
+  var f = input.files && input.files[0], g = GHST_.dlg; if (!f || !g) return;
+  g.busy = '写真を保存しています…'; ghstPhotoDraw_();
+  var url = URL.createObjectURL(f), img = new Image();
+  var fail = function (t) { g.busy = ''; if (GHST_.dlg === g) ghstPhotoDraw_(t); else alert(t); };
+  img.onerror = function () { URL.revokeObjectURL(url); fail('この写真は読み込めませんでした。別の写真を選んでください。'); };
+  img.onload = function () {
+    var s = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas'), id = 'stk' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
+    var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    var data = c.toDataURL('image/jpeg', 0.7);
+    ghstRun_(function () {
+      var it = ghstItem_(g.rid, g.k), old = it && it.photo; GHST_.ph[id] = data; g.busy = '';
+      if (!ghstPlaceSet_(g.rid, g.k, { photo: id })) { ghstPhotoDrop_(id); return fail('この品目が消えているため、写真を付けられませんでした。'); }
+      if (old) ghstPhotoDrop_(old);
+      if (GHST_.dlg === g) ghstPhotoDraw_(); else ghstDraw();
+    }, function (m) { fail('写真を保存できませんでした。電波を確かめて、もう一度お試しください。（' + m + '）'); }).savePhoto(id, data);
+  };
+  img.src = url;
+}
+/** 使わなくなった写真を、保存先からも消します。 */
+function ghstPhotoDrop_(id) { delete GHST_.ph[id]; ghstRun_(function () {}, function () {}).savePhoto(id, ''); }
+function ghstPhotoDel() {
+  var g = GHST_.dlg, it = g && ghstItem_(g.rid, g.k), id = it && it.photo; if (!id) return;
+  if (!confirm('この写真を消しますか？\n保管場所の文字は残ります。')) return;
+  ghstPlaceSet_(g.rid, g.k, { photo: '' }); ghstPhotoDrop_(id); ghstPhotoDraw_();
+}
+
 function ghstRoomHtml_(r) {
   var html = '<div class="ghst-room"><div class="ghst-rh"><h4>' + h(r.name) + (r.note ? '（' + h(r.note) + '）' : '') + '</h4>'
     + '<button type="button" class="ghst-s" onclick="ghstEdit()">' + (GHST_.edit ? '✓ 直し終わる' : '品目を足す・消す') + '</button></div>';
@@ -10112,7 +10213,7 @@ function ghstRoomHtml_(r) {
             + '<input class="ghst-n" id="ghst_n_' + it.id + '" inputmode="decimal" aria-label="' + nm + 'の残りの数" placeholder="' + (l ? '前回' + l.n : '数') + '" value="' + (v === undefined ? '' : v) + '" onchange="ghstInput(\'' + it.id + '\',this)">'
             + '<button type="button" class="ghst-m" aria-label="' + nm + 'を1つ増やす" onclick="ghstStep(\'' + it.id + '\',1)">＋</button>';
         })();
-    return '<div class="ghst-row"><span>' + h(it.name) + (GHST_.edit ? '' : ' <small class="ghst-y">' + ghstYest_(r.id, it.id) + '</small>') + '</span><div>' + btn + '</div></div>';
+    return '<div class="ghst-row"><span>' + h(it.name) + (GHST_.edit ? '' : ' <small class="ghst-y">' + ghstYest_(r.id, it.id) + '</small>') + '</span><div>' + btn + '</div></div>' + (GHST_.edit ? '' : ghstPlaceRow_(it));
   }).join('') || '<div class="muted">品目がありません。「品目を足す・消す」から足してください。</div>';
   if (!GHST_.edit && r.items.some(function (it) { return !ghstCur_(r.id, it.id) && ghstPrev_(r.id, it.id); })) html += '<button type="button" class="ghst-s" style="margin-top:8px!important" onclick="ghstSame()">まだの品目は、前回と同じ</button>';
   if (GHST_.edit) {
@@ -10137,7 +10238,7 @@ function ghstListHtml_(g) {
         return '<tr><th>' + h(n) + '</th>' + cols.map(function (c) {
           var it = c.r.items.filter(function (x) { return x.name === n; })[0]; if (!it) return '<td class="no">／</td>';
           var cur = ghstCur_(c.r.id, it.id), l = ghstPrev_(c.r.id, it.id);
-          return '<td><div class="ghst-c' + (cur && cur.n < GHST_LOW ? ' low' : '') + '">' + pm(c, it, n, -1) + '<input inputmode="decimal" aria-label="' + h(c.r.name + ' ' + n) + 'の残りの数" placeholder="' + (l ? '前' + l.n : '') + '" value="' + (cur ? cur.n : '') + '" onchange="ghstInput(\'' + it.id + '\',this,' + c.i + ')">' + pm(c, it, n, 1) + '<small class="ghst-y">' + ghstYest_(c.r.id, it.id) + '</small></div></td>';
+          return '<td><div class="ghst-c' + (cur && cur.n < GHST_LOW ? ' low' : '') + '">' + pm(c, it, n, -1) + '<input inputmode="decimal" aria-label="' + h(c.r.name + ' ' + n) + 'の残りの数" placeholder="' + (l ? '前' + l.n : '') + '" value="' + (cur ? cur.n : '') + '" onchange="ghstInput(\'' + it.id + '\',this,' + c.i + ')">' + pm(c, it, n, 1) + '<small class="ghst-y">' + ghstYest_(c.r.id, it.id) + '</small></div>' + ghstPlaceCell_(c, it) + '</td>';
         }).join('') + '</tr>';
       }).join('') + '</tbody></table></div></div>';
 }
@@ -10189,7 +10290,7 @@ function ghstGo() { ghNav('manual'); ghstShow(); window.scrollTo(0, 0); }
 (function () {
   if (typeof window.mnRender !== 'function' || window.mnRender.__ghst) return;
   var css = document.createElement('style');
-  css.textContent = '.ghst-set{display:flex;align-items:center;gap:10px;min-height:46px;padding:4px 10px;margin:6px 0;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#475569;cursor:pointer}.ghst-set.on{background:#fff;color:#1e293b;border-color:#4f46e5}.ghst-set input{width:22px;height:22px;margin:0;flex:0 0 auto}.ghst-sv{margin-left:auto;font-size:13px;font-weight:700}#ghstBox .ghst-pm{width:38px;height:42px;padding:0;border:2px solid #cbd5e1;background:#fff;color:#334155;border-radius:9px;font-size:18px;font-weight:900;flex:0 0 auto;touch-action:manipulation}#ghstBox .ghst-m{touch-action:manipulation}#ghstBox .ghst-lb.on{background:#4f46e5;border-color:#4f46e5;color:#fff}.ghst-y{font-size:12px;font-weight:600;color:#475569;white-space:nowrap}.ghst-sc{overflow-x:auto;margin-top:8px}.ghst-t{display:table;overflow:visible;border-collapse:separate;border-spacing:0;width:auto;min-width:100%}.ghst-t th,.ghst-t td{border:0;border-bottom:1px solid #e2e8f0;padding:5px 6px;text-align:left;vertical-align:middle;background:#fff}.ghst-t tbody th,.ghst-t thead th:first-child{position:sticky;left:0;z-index:1;width:112px;min-width:112px;max-width:150px;font-size:13px;white-space:normal}.ghst-t td.no{color:#94a3b8;text-align:center}.ghst-c{display:flex;align-items:center;gap:5px;border-radius:8px;padding:2px}.ghst-c.low{background:#fef3c7}.ghst-c::before{content:"△";color:#b45309;font-weight:900;visibility:hidden}.ghst-c.low::before{visibility:visible}#ghstBox .ghst-c input{width:48px;flex:0 0 auto;height:42px;margin:0;padding:3px;text-align:center;font-size:16px;font-weight:800;box-sizing:border-box}#ghstBox h3{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 8px}#ghstBox h3 .gh-cnt{font-size:13px;font-weight:700;color:#64748b}#ghstTab.on{background:#b45309;border-color:#b45309}#ghstTab.on small{color:#fff}.ghst-g{margin:10px 0}.ghst-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.ghst-rc{display:inline-flex;align-items:center;gap:4px}'
+  css.textContent = '.ghst-pr{display:flex;align-items:center;gap:8px;padding:0 0 10px}.ghst-pr label{flex:1;min-width:0;display:flex;align-items:center;gap:8px;margin:0;font-size:12px;font-weight:700;color:#475569;white-space:nowrap}#ghstBox .ghst-pi{flex:1;min-width:0;width:auto;height:40px;margin:0;padding:4px 10px;font-size:16px;box-sizing:border-box}#ghstBox .ghst-pr .ghst-s{min-height:40px;flex:0 0 auto}#ghstBox .ghst-has{background:#4f46e5;border-color:#4f46e5;color:#fff}#ghstBox .ghst-pc{display:block;max-width:215px;min-height:32px;margin:3px 0 0 18px;padding:4px 8px;border:1px dashed #cbd5e1;background:#fff;color:#64748b;border-radius:8px;font-size:12px;font-weight:600;text-align:left;white-space:normal;overflow-wrap:anywhere}#ghstBox .ghst-pc.has{border:1px solid #c7d2fe;background:#eef2ff;color:#1e293b}.ghst-pc b{display:block;color:#4338ca}#ghstDlg{position:fixed;inset:0;z-index:99990;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box}.ghst-db{background:#fff;color:#1e293b;border-radius:16px;padding:16px;width:100%;max-width:560px;max-height:100%;overflow:auto;box-sizing:border-box}.ghst-db h3{margin:0 0 10px;font-size:18px}.ghst-db label{display:block;font-size:13px;font-weight:700}.ghst-db #ghst_dp{width:100%;margin:4px 0 12px;font-size:16px;box-sizing:border-box}.ghst-db img{display:block;max-width:100%;max-height:56vh;margin:0 auto 10px;border-radius:10px}.ghst-pn{padding:12px;margin-bottom:10px;text-align:center;background:#f1f5f9;color:#334155;border-radius:10px;font-weight:600}.ghst-pb{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.ghst-db .ghst-file,.ghst-db .ghst-pb button{position:relative;flex:1 1 130px;display:flex;align-items:center;justify-content:center;min-height:44px;width:auto;margin:0;padding:6px 10px;border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:10px;font-size:14px;font-weight:700;box-sizing:border-box;cursor:pointer}.ghst-db .ghst-pb .ghst-del{color:#b91c1c;border-color:#fecaca;background:#fff1f2}.ghst-file input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.ghst-file:focus-within{outline:3px solid #4f46e5}#ghst_dx{width:100%;min-height:46px;margin:0}.ghst-set{display:flex;align-items:center;gap:10px;min-height:46px;padding:4px 10px;margin:6px 0;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#475569;cursor:pointer}.ghst-set.on{background:#fff;color:#1e293b;border-color:#4f46e5}.ghst-set input{width:22px;height:22px;margin:0;flex:0 0 auto}.ghst-sv{margin-left:auto;font-size:13px;font-weight:700}#ghstBox .ghst-pm{width:38px;height:42px;padding:0;border:2px solid #cbd5e1;background:#fff;color:#334155;border-radius:9px;font-size:18px;font-weight:900;flex:0 0 auto;touch-action:manipulation}#ghstBox .ghst-m{touch-action:manipulation}#ghstBox .ghst-lb.on{background:#4f46e5;border-color:#4f46e5;color:#fff}.ghst-y{font-size:12px;font-weight:600;color:#475569;white-space:nowrap}.ghst-sc{overflow-x:auto;margin-top:8px}.ghst-t{display:table;overflow:visible;border-collapse:separate;border-spacing:0;width:auto;min-width:100%}.ghst-t th,.ghst-t td{border:0;border-bottom:1px solid #e2e8f0;padding:5px 6px;text-align:left;vertical-align:middle;background:#fff}.ghst-t tbody th,.ghst-t thead th:first-child{position:sticky;left:0;z-index:1;width:112px;min-width:112px;max-width:150px;font-size:13px;white-space:normal}.ghst-t td.no{color:#94a3b8;text-align:center}.ghst-c{display:flex;align-items:center;gap:5px;border-radius:8px;padding:2px}.ghst-c.low{background:#fef3c7}.ghst-c::before{content:"△";color:#b45309;font-weight:900;visibility:hidden}.ghst-c.low::before{visibility:visible}#ghstBox .ghst-c input{width:48px;flex:0 0 auto;height:42px;margin:0;padding:3px;text-align:center;font-size:16px;font-weight:800;box-sizing:border-box}#ghstBox h3{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 8px}#ghstBox h3 .gh-cnt{font-size:13px;font-weight:700;color:#64748b}#ghstTab.on{background:#b45309;border-color:#b45309}#ghstTab.on small{color:#fff}.ghst-g{margin:10px 0}.ghst-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.ghst-rc{display:inline-flex;align-items:center;gap:4px}'
     + '#ghstBox button{width:auto;margin:0;cursor:pointer}#ghstBox .ghst-chip{border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:10px;padding:8px 12px;font-size:15px;font-weight:800;min-height:44px}.ghst-chip small{margin-left:6px;font-weight:600;font-size:12px}'
     + '#ghstBox .ghst-chip.ok{background:#dcfce7;border-color:#16a34a;color:#166534}#ghstBox .ghst-chip.on{outline:3px solid #4f46e5;outline-offset:1px}'
     + '#ghstBox .ghst-s{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}'
@@ -10228,23 +10329,7 @@ function ghstGo() { ghNav('manual'); ghstShow(); window.scrollTo(0, 0); }
   });
   try { ghstTab_(); } catch (e) { console.error(e); }   // もう手順の画面を開いていたとき
 })();
-</script>
-<style>
-.gh-away-event{cursor:default;font-weight:700}
-.gh-away-event.out{background:#fff7ed!important;border-color:#fdba74!important;color:#9a3412}
-.gh-away-event.hosp{background:#fef2f2!important;border-color:#fca5a5!important;color:#991b1b}
-</style>
-<script>
-/* ===== 週間タイムラインに外泊・入院を出します（その日の記録の「外泊」「入院」から） ===== */
-function ghAwayTagHtml_(rid,day){
-  var it=(((db.records||{})[day+'_'+rid]||{}).items)||{};
-  var out=[];
-  if(String(it['入院']||'')==='入院')out.push('<div class="gh-week-event gh-away-event hosp" title="この日の記録で「入院」になっています">🏥 入院</div>');
-  if(String(it['外泊']||'')==='外泊')out.push('<div class="gh-week-event gh-away-event out" title="この日の記録で「外泊」になっています">🏠 外泊</div>');
-  return out.join('');
-}
-</script>
-</template>
+</script></template>
 <script>// 自動でログアウトしたあと、ログイン画面に一言だけ出します（ログイン前の画面で動きます）
 setTimeout(function () {
   try {
