@@ -2370,3 +2370,58 @@ function mealToast_(rid, date, w, v) {
   el.style.opacity = '1'; clearTimeout(el._t); el._t = setTimeout(function () { el.style.opacity = '0'; }, 2500);
 }
 </script>
+<style>
+#officeDocumentChecklist .doc-check-row .doc-del{margin-left:auto;border:0;background:transparent;color:#94a3b8;cursor:pointer;font-size:16px;padding:0 4px}
+#officeDocumentChecklist .doc-check-row .doc-del:hover{color:#dc2626}
+#officeDocumentChecklist .doc-add{grid-column:1/-1;display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap}
+#officeDocumentChecklist .doc-add input{flex:1;min-width:200px}
+</style>
+<script>
+/* ===== 帳票作成チェックシート：「勤務形態一覧表の作成」と、手で足すチェック項目 =====
+   手で足した項目は documentChecklist の「custom|ID」に名前を入れて保存します（毎月出ます）。
+   チェックはこれまでどおり「年月|項目」で月ごとに保存します。 */
+function officeDocCustomItems_v61(){
+  var c=APP.office.documentChecklist||{};
+  return Object.keys(c).filter(function(k){return k.indexOf('custom|')===0&&typeof c[k]==='string'&&c[k]}).sort().map(function(k){return [k.slice(7),c[k],true]});
+}
+function officeDocChecklistHtml_v40(){
+  APP.office.documentChecklist=APP.office.documentChecklist||{};
+  var target=officeDocTargetMonth_v60(),ym=officeDocYm_v40(target),prev=new Date(target.getFullYear(),target.getMonth()-1,1),prevYm=officeDocYm_v40(prev);
+  var label=target.getFullYear()+'年'+(target.getMonth()+1)+'月',prevLabel=prev.getFullYear()+'年'+(prev.getMonth()+1)+'月';
+  var items=[
+    ['user_invoice','利用者請求書'],
+    ['user_receipt','利用者領収書'],
+    ['legal_notice','法定代理受領通知書'],
+    ['professional_invoice','社労士・司法書士宛請求書'],
+    ['fire_documents','消防関係書類'],
+    ['daily_exported_'+prevYm,prevLabel+'分の日報を出力'],
+    ['kinmu_table',(target.getMonth()+1)+'月分の勤務形態一覧表を作成']
+  ].concat(officeDocCustomItems_v61());
+  var done=items.filter(function(it){return !!APP.office.documentChecklist[ym+'|'+it[0]]}).length;
+  var rows=items.map(function(it){
+    var key=ym+'|'+it[0],ok=!!APP.office.documentChecklist[key];
+    return '<label class="doc-check-row '+(ok?'done':'')+'"><input type="checkbox" '+(ok?'checked':'')+' onchange="officeToggleDocumentCheck_v40(\''+key+'\',this.checked)"><span>'+(ok?'✅ ':'')+h(it[1])+'</span>'
+      +(it[2]?'<button type="button" class="doc-del" title="この項目を消す" onclick="event.preventDefault();event.stopPropagation();officeDocDelItem_v61(\''+h(it[0])+'\')">×</button>':'')+'</label>';
+  }).join('');
+  var nav='<div class="off-month-switch"><button onclick="officeChangeDocMonth_v60(-1)">← 前月</button><strong>'+label+'</strong><button onclick="officeChangeDocMonth_v60(1)">次月 →</button>'+(OFFICE_DOC_MONTH_OFFSET_v60!==0?'<button onclick="officeDocMonthNow_v60()">今月へ戻る</button>':'')+'</div>';
+  var add='<div class="doc-add"><input id="officeDocNewItem" maxlength="40" placeholder="チェック項目を足す（例：処遇改善の実績報告）" onkeydown="if(event.key===\'Enter\'){event.preventDefault();officeDocAddItem_v61()}"><button type="button" onclick="officeDocAddItem_v61()">＋ 項目を追加</button><span class="muted tiny">足した項目は毎月出ます。消すときは項目の右の×。</span></div>';
+  return '<div class="card" id="officeDocumentChecklist"><h2>帳票作成チェックシート</h2>'+nav+'<div class="muted">'+label+'分　※チェックは月ごとに保存されます</div><div class="doc-progress">'+done+' / '+items.length+' 完了</div>'+rows+add+'</div>';
+}
+function officeDocSaveKV_v61(o){
+  google.script.run.withSuccessHandler(function(r){if(r&&r.office)APP.office=r.office;officeMountDocumentChecklist_v40()}).withFailureHandler(err).saveDocumentChecklist(o);
+}
+function officeDocAddItem_v61(){
+  var el=document.getElementById('officeDocNewItem'),name=String(el&&el.value||'').trim().slice(0,40);
+  if(!name)return alert('項目の名前を入れてください');
+  var c=APP.office.documentChecklist=APP.office.documentChecklist||{};
+  if(officeDocCustomItems_v61().some(function(it){return it[1]===name}))return alert('同じ名前の項目があります');
+  var id='c'+Date.now().toString(36),o={};o['custom|'+id]=name;c['custom|'+id]=name;
+  officeMountDocumentChecklist_v40();officeDocSaveKV_v61(o);
+}
+function officeDocDelItem_v61(id){
+  var c=APP.office.documentChecklist||{},name=c['custom|'+id];
+  if(!confirm('「'+name+'」をチェック項目から消しますか？（ほかの月のチェックの記録も見えなくなります）'))return;
+  var o={};o['custom|'+id]=null;delete c['custom|'+id];
+  officeMountDocumentChecklist_v40();officeDocSaveKV_v61(o);
+}
+</script>
