@@ -2629,9 +2629,10 @@ function kinmuRender() {
   if (!box) return;
   const ym = month();
   box.innerHTML = `<h2>勤務形態一覧表（Excel）</h2>
-    <p class="tiny muted">「従業者の勤務の体制及び勤務形態一覧表」を ${+ym.slice(0, 4)}年${+ym.slice(5, 7)}月の1日〜28日（4週）で作ります。時間は<b>シフトの予定</b>（勤務テンプレートで入れた日はその時間、無い日は曜日別の基本シフト）で、打刻の実績は使いません。先の月も、下の「作る月」で選べば予定で作れます。宿直の日は「夜間勤務」の行に〇が入ります。<br>
+    <p class="tiny muted">「従業者の勤務の体制及び勤務形態一覧表」を ${+ym.slice(0, 4)}年${+ym.slice(5, 7)}月の1日〜28日（4週）で作ります。時間は<b>シフトの予定</b>（勤務テンプレートで入れた日はその時間、無い日は曜日別の基本シフト）で、打刻の実績は使いません。<b>「予定の基準日」の終わりの時点で入っていたシフト</b>で作るので、そのあと実績に合わせて直したシフトは入りません（基準日は、はじめは前の月の末日です）。先の月も、下の「作る月」で選べば予定で作れます。宿直の日は「夜間勤務」の行に〇が入ります。<br>
     定員・前年度の平均利用者数・障害区分ごとの人数は、下の「前年度の利用者数」の内容が入ります（住居ごとの前年度利用者数のシートも付きます）。</p>
     <label style="display:inline-flex;gap:6px;align-items:center;margin-right:8px"><b>作る月</b> <input type="month" id="kinmuYm" value="${ym}" style="width:auto"></label>
+    <label style="display:inline-flex;gap:6px;align-items:center;margin-right:8px"><b>予定の基準日</b> <input type="date" id="kinmuAt" value="${kinmuAtFor(ym)}" style="width:auto"></label>
     <button class="primary" type="button" id="kinmuMake">Excelを作成（${+ym.slice(5, 7)}月分）</button> <span id="kinmuMsg" class="tiny"></span>
     <details style="margin-top:12px"><summary><b>職員ごとの配分（兼務する職員の時間の分け方）</b></summary>
       <p class="tiny muted">兼務する職員は、職種ごとに1日の時間を決めてください（例：管理者「その日の勤務時間すべて（別枠）」／世話人 5時間／生活支援員 空欄＝残り）。変えた内容は自動で保存します。空欄の職種には、その日の勤務時間から決めた時間を引いた残りが入ります。設定しない職員は、登録している職種の行に勤務時間をそのまま入れます。</p>
@@ -2640,6 +2641,7 @@ function kinmuRender() {
     </details>
     ${kinmuUseBox()}`;
   document.getElementById('kinmuMake').onclick = kinmuMake;
+  document.getElementById('kinmuAt').onchange = e => { kinmuAtVal[ym] = e.target.value; };
   // 作る月を変えたら、画面上の対象月も同じ月にして読み直します（先の月も選べます）
   document.getElementById('kinmuYm').onchange = e => { const v = e.target.value; if (v && v !== month()) { $('#month').value = v; $('#month').onchange(); } };
   document.getElementById('kinmuSave').onclick = kinmuSave;
@@ -2839,6 +2841,13 @@ async function kinmuSave() {
     msg.innerHTML = '<b style="color:#15803d">保存しました。</b>';
   } catch (e) { msg.textContent = '保存できませんでした：' + ((e && e.message) || e); }
 }
+// 予定の基準日：はじめは前の月の末日（月ごとに、選んだ日を覚えておきます）
+const kinmuAtVal = {};
+function kinmuAtFor(ym) {
+  if (kinmuAtVal[ym]) return kinmuAtVal[ym];
+  const d = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 0));
+  return d.toISOString().slice(0, 10);
+}
 async function kinmuMake() {
   const btn = document.getElementById('kinmuMake'), msg = document.getElementById('kinmuMsg');
   if (document.getElementById('kinmuStaffList').querySelector('.kinmuStaff')) {
@@ -2846,13 +2855,24 @@ async function kinmuMake() {
     kinmuCfg = Object.assign({}, kinmuCfg || {}, kinmuCollect());
     kinmuSave();      // 作成するときにも配分を保存します
   }
-  const rows = kinmuRows();
-  if (!rows.length) { msg.textContent = 'この月の1日〜28日に勤務のある職員がいません。'; return; }
-  btn.disabled = true; msg.textContent = '作成しています…';
+  const atDay = (document.getElementById('kinmuAt') || {}).value || kinmuAtFor(month());
+  btn.disabled = true; msg.textContent = '予定を読み込んでいます…';
+  // 基準日の終わりの時点のシフトに入れかえて、一覧表の行を作ります（作ったら元に戻します）
+  let rows = [], plan = null;
+  const keep = data.shifts;
+  try {
+    plan = await callApi('kinmuPlanAt', { ym: month(), at: Date.parse(atDay + 'T23:59:59+09:00') });
+    data.shifts = keep.filter(s => String(s.day || '').slice(0, 7) !== month()).concat(plan.shifts || []);
+    rows = kinmuRows();
+  } catch (e) { msg.textContent = '予定を読み込めませんでした：' + ((e && e.message) || e); btn.disabled = false; return; }
+  finally { data.shifts = keep; }
+  if (!rows.length) { msg.textContent = 'この月の1日〜28日に勤務のある職員がいません。'; btn.disabled = false; return; }
+  const atNote = `（${+atDay.slice(5, 7)}月${+atDay.slice(8, 10)}日の時点の予定${plan && plan.changed ? `。そのあと直したシフト ${plan.changed} 件は入れていません` : ''}）`;
+  msg.textContent = '作成しています…';
   try {
     const res = await callApi('kinmuBook', { ym: month(), facility: data.settings.facility || '', rows, usage: kinmuUseNow() });
     // このパソコンの書類フォルダに保存します
-    msg.innerHTML = `<b style="color:#15803d">できました。</b>このパソコンの書類フォルダに保存しました：${esc(res.name)}`;
+    msg.innerHTML = `<b style="color:#15803d">できました。</b>このパソコンの書類フォルダに保存しました：${esc(res.name)}<br>${esc(atNote)}`;
   } catch (e) { msg.textContent = '作成できませんでした：' + ((e && e.message) || e); }
   btn.disabled = false;
 }

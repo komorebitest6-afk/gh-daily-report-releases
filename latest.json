@@ -1,8 +1,8 @@
 {
- "version": "3.19.10",
+ "version": "3.19.11",
  "electron": "45.6.1",
- "asar": "app/app-3.19.10.asar",
- "asarSha256": "1c1daf9221584feaec6be0db34aed163be30c3fbf04e099b9cc28d47ca6603cd",
- "notes": "記録の検索で同じ内容が重ならないように",
- "date": "2026-12-27"
+ "asar": "app/app-3.19.11.asar",
+ "asarSha256": "997ef6ebe41cc794fd9178e0188468a151b585d2a515bf1954a6359b2f1860fd",
+ "notes": "勤務形態一覧表：予定の基準日の時点のシフトで作成",
+ "date": "2026-12-30"
 }

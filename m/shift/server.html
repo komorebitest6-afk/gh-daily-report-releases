@@ -1199,6 +1199,12 @@ function api(token, action, payload) {
       return { ok: true };
     });
   }
+  if (action === 'kinmuPlanAt') {
+    const store = openStore_();
+    const user = auth_(token, store.rows);
+    if (user.role !== 'admin') throw Error('管理者のみ操作できます。');
+    return kinmuPlanAt_(store.rows, p);
+  }
   if (action === 'kinmuBook') {
     const store = openStore_();
     const user = auth_(token, store.rows);
@@ -4180,6 +4186,26 @@ book_ = function () { throw Error('この版では、スプレッドシートは
 sheet_ = book_;
 historySheet_ = function () { return null; };
 historyFor_ = function (recordId, limit) { return H.history(String(recordId), limit || HISTORY_PAGE); };
+// 勤務形態一覧表の「予定の基準日」：統合版では履歴を記録ごとに読みます（この月のシフトの分だけ）
+kinmuPlanAt_ = function (rows, p) {
+  var ym = String(p.ym || '').slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(ym)) throw Error('対象月を選んでください。');
+  var at = Number(p.at) || 0;
+  if (!at) throw Error('基準の日時がありません。');
+  var inMonth = function (r) { return r && r.type === 'shift' && String(r.day || '').slice(0, 7) === ym; };
+  var out = [], changed = 0;
+  rows.forEach(function (r) {
+    if (!inMonth(r)) return;
+    var hs = (historyFor_(String(r.id), 1000) || []).map(function (e) {
+      var t = e.at instanceof Date ? e.at.getTime() : (typeof e.at === 'number' ? e.at : (Number(e.at) || Date.parse(e.at)));
+      return { t: t, before: e.before || null };
+    }).filter(function (e) { return e.t > at; }).sort(function (x, y) { return x.t - y.t; });
+    var st = hs.length ? hs[0].before : r;
+    if (hs.length) changed++;
+    if (inMonth(st) && st.active !== false) out.push(st);
+  });
+  return { shifts: out, changed: changed };
+};
 locked_ = function (fn) { return fn(); };
 setup = function () { throw Error('この版では、初期設定は自動で行います。'); };
 
@@ -4258,4 +4284,39 @@ function __ghCall(name, args) {
   } finally { GH_OUT_ = null; }
 }
 
+
+/**
+ * 勤務形態一覧表用：「この時点で入っていたシフト」（予定）を返します。
+ * いまのシフトから、その時点より後の変更を History シートでさかのぼって元に戻します。
+ * （あとで実績に合わせて直したシフトや、あとから足したシフトは使いません）
+ */
+function kinmuPlanAt_(rows, p) {
+  const ym = String(p.ym || '').slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(ym)) throw Error('対象月を選んでください。');
+  const at = Number(p.at) || 0;
+  if (!at) throw Error('基準の日時がありません。');
+  const inMonth = function (r) { return r && r.type === 'shift' && String(r.day || '').slice(0, 7) === ym; };
+  const state = {};   // id -> その時点の内容（null＝まだ無かった）
+  rows.forEach(function (r) { if (r && r.type === 'shift') state[r.id] = r; });
+  const sheet = historySheet_(false);
+  let changed = 0;
+  if (sheet && sheet.getLastRow() >= 2) {
+    const n = sheet.getLastRow() - 1;
+    const all = sheet.getRange(2, 1, n, 7).getValues();   // 日時・レコードID・種類・担当・操作・理由・変更前
+    const seen = {};
+    for (let i = 0; i < n; i++) {   // 古い順。基準より後の最初の変更の「変更前」が、基準の時点の内容です
+      const t0 = all[i][0], t = t0 instanceof Date ? t0.getTime() : (typeof t0 === 'number' ? t0 : (Number(t0) || Date.parse(t0)));
+      const id = String(all[i][1]);
+      if (String(all[i][2]) !== 'shift' || !(t > at) || seen[id]) continue;
+      seen[id] = true;
+      let before = null;
+      try { before = all[i][6] ? JSON.parse(all[i][6]) : null; } catch (e) { before = null; }
+      if (inMonth(before) || inMonth(state[id])) changed++;
+      state[id] = before;
+    }
+  }
+  const out = Object.keys(state).map(function (id) { return state[id]; })
+    .filter(function (r) { return inMonth(r) && r.active !== false; });
+  return { shifts: out, changed: changed };
+}
 </script>
