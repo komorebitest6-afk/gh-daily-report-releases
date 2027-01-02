@@ -6150,6 +6150,7 @@ function ghgAwayIssues_() {
   activeResidents().forEach(function (r) {
     for (var d = from; d <= to; d = addDays(d, 1)) {
       if (ghgAwayToday_(r.id, d)) continue;
+      if ((db.awayChecked || {})[r.id + '|' + d]) continue;   // 「確認済み」にした日は出しません
         if (ghgAwayToday_(r.id, addDays(d, -1)) === '外泊' && ghgAwayToday_(r.id, addDays(d, 1)) === '外泊')
           out.push({ r: r, d: d, t: '外泊と外泊の間で、1日だけ「在所」になっています' });
     }
@@ -6165,9 +6166,19 @@ function ghgAwayCardHtml_() {
     + '<div class="' + (now.length ? 'warn' : 'ok') + '">今日：' + (now.length ? now.join('、') : '外泊・入院の人はいません') + '</div>'
     + (tmr.length ? '<div class="notice">明日：' + tmr.join('、') + '</div>' : '')
     + (list.length ? '<div class="ghg-issues"><b>⚠ 確かめてください（' + list.length + '件）</b>' + list.slice(0, 8).map(function (x) {
-      return '<div class="list" onclick="currentDate=\'' + x.d + '\';bulkRecordPage()" style="cursor:pointer"><b>' + h(x.r.name) + '</b> ' + h(ghgDateLabel_(x.d)) + '<br><span class="muted">' + h(x.t) + '</span></div>';
+      return '<div class="list" onclick="currentDate=\'' + x.d + '\';bulkRecordPage()" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><b>' + h(x.r.name) + '</b> ' + h(ghgDateLabel_(x.d)) + '<br><span class="muted">' + h(x.t) + '</span></div>'
+        + '<button style="width:auto;padding:4px 10px" title="この日はホームに戻っていたなど、このままで正しいとき" onclick="event.stopPropagation();ghgAwayCheckOk(\'' + h(x.r.id) + '\',\'' + x.d + '\')">✔ 確認済みにする</button></div>';
     }).join('') + (list.length > 8 ? '<div class="muted">ほか ' + (list.length - 8) + ' 件</div>' : '') + '</div>' : '')
     + '<button onclick="ghgAwayLogPage()">外泊の変更履歴</button></div>';
+}
+/* 「外泊と外泊の間で1日だけ在所」の注意を、その日だけ消します（db.awayChecked に残します） */
+function ghgAwayCheckOk(rid, d) {
+  var r = (typeof R === 'function') ? R(rid) : null;
+  if (!confirm((r ? r.name : '') + ' の ' + ghgDateLabel_(d) + ' は、このまま（在所）で正しいですか？\n「確認済み」にすると、この日の注意は出なくなります。')) return;
+  if (!db.awayChecked || typeof db.awayChecked !== 'object') db.awayChecked = {};
+  db.awayChecked[rid + '|' + d] = { at: new Date().toISOString() };
+  save();
+  try { var c = document.querySelector('#app .ghg-home'); if (c) c.outerHTML = ghgAwayCardHtml_(); } catch (e) { home(); }
 }
 function ghgAwayLogPage() {
   var log = Array.isArray(db.awayLog) ? db.awayLog : [];

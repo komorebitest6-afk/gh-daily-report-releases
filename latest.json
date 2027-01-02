@@ -1,8 +1,8 @@
 {
- "version": "3.19.13",
+ "version": "3.19.14",
  "electron": "45.6.1",
- "asar": "app/app-3.19.13.asar",
- "asarSha256": "a7cb8cecfce3233c434aa4a0c818d0671fdf4e87e0b9d9c938b5bfa6b31ad02c",
- "notes": "帳票作成チェックシート：勤務形態一覧表と、手で足すチェック項目",
- "date": "2026-12-30"
+ "asar": "app/app-3.19.14.asar",
+ "asarSha256": "d56620c1128dfef86893acacc84baecdbb19314426e5690553b1fb82a9c39b5b",
+ "notes": "外泊の確認：「確認済みにする」ボタン",
+ "date": "2027-01-02"
 }
